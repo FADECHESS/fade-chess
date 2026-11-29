@@ -186,6 +186,7 @@ button.b{transition:transform .1s,background .2s}button.b:active{transform:scale
         <option value="arcade">🕹️ Arcade (points, combo, high score – endless)</option>
         <option value="learn">🌱 Beginner course (12 lessons to get started)</option>
         <option value="arts">🧠 Adaptive (speed + mistakes drive repetition)</option>
+        <option value="own">♟ My games (mistakes from your own games)</option>
         <option value="misses">🧺 Blunder Pile (only puzzles you got wrong)</option>
         <option value="wow">🤯 Mind-Blowing (your favourite puzzles)</option>
         <option value="sprenger">💣 Brain Breakers (your hardest puzzles)</option>
@@ -1618,5 +1619,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==
   s.onchange=function(){ settings.pieces=s.value; saveSettings(); if(pos) render(); toast('Piece style: '+s.options[s.selectedIndex].text); };
 })();
 </script>
+<script src="course.js"></script>
+<script src="games.js"></script>
 </body>
 </html>

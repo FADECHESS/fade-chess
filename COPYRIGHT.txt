@@ -13,6 +13,9 @@ above:
 - Piece sets Papercut and Kosal: CC BY 4.0
 - Piece set Chessnut: Apache License 2.0
 - Piece set Fantasy: MIT License
+- Chess engine in the folder engine/ (Stockfish.js): GNU GPL v3. It is a
+  separate program that Fade Chess only starts and exchanges text messages
+  with; see engine/README.txt
 See credits.html and the LICENSE-* files for details.
 
 The cover artwork and the "Fade" piece set were generated with an AI image
