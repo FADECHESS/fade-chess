@@ -1,22 +1,132 @@
-Fade Chess – the website
-========================
-This folder IS the website. Upload it as it is to any static web host
-(index.html must stay at the top level, next to the "data" folder and cover.jpg).
+Fade Chess
+==========
+Master it. Move on.
+Train your chess. Understand your learning.
 
-Before going live:
-  1. imprint.html  – replace the bracketed placeholders with your details.
-  2. privacy.html  – name your hosting provider and your contact address.
-  3. Open the site once on a phone and once on a computer and solve a puzzle.
+Fade Chess is a chess tactics trainer that runs entirely in the browser.
+Puzzles disappear ("fade") once you have really mastered them, and the
+trainer uses how you solve - mistakes, hints and time - to decide what you
+see next.
+
+Live site:  https://fadechess.github.io/fade-chess/
+Languages:  English (index.html) and German (de.html), switchable on the page
+Accounts:   none. Progress is stored in the browser of the device you play on.
+
+
+What is in the trainer
+----------------------
+Training modes
+  Adaptive          The core mode. Puzzles are drawn a little below your level
+                    and fade after repeated clean, fast solves on different
+                    days. Mistakes and slow solves bring a puzzle back sooner.
+  Beginner course   From the first move to solving puzzles on your own
+                    (see below).
+  My games          Puzzles made from the mistakes in your own games
+                    (see below).
+  Blunder Pile      Only puzzles you got wrong, until you solve them cleanly.
+  Arcade            Points, combo and high score, endless.
+  Spaced Repetition, Cycles, Random
+  Mind-Blowing, Brain Breakers   Puzzles you marked as favourites / as hardest.
+
+Master Time        Every 25th puzzle in Adaptive is a position from a game
+                   between titled players, slightly above your level.
+
+Stats              Accuracy and speed per motif, a training diary, and an
+                   export you can hand to an AI to discuss your training.
+
+
+Beginner course
+---------------
+For people who know the rules but have never solved puzzles. The help is
+taken away step by step:
+
+  1. Introduction   8 short steps: how to move, piece values, defended or
+                    not, check and mate, "your opponent moves first",
+                    two-move puzzles, the three questions (check? capture?
+                    threat?), hint and solution. Can be skipped.
+  2. 12 lessons     One motif each, 20 puzzles each: free pieces, mate in 1,
+                    back-rank mate, fork, pin, skewer, discovered attack,
+                    removing the defender, promotion, mate in 2, trapped
+                    piece, deflection.
+                    Inside every lesson:
+                      - the first puzzle is shown move by move, then solved
+                        by the learner
+                      - puzzles 1-4   guided: the piece that moves is marked
+                      - puzzles 5-10  a leading question only
+                      - puzzles 11-20 on your own
+  3. Mixed rounds   Three rounds of new puzzles with no motif named, as in
+                    real puzzles.
+  4. Final round    20 puzzles across all motifs. The share solved at the
+                    first attempt sets the starting level in Adaptive.
+
+In the course the hint comes in steps (kind of move, then the piece, then the
+target square), and after each puzzle one line says what was won. Puzzles
+solved with a mistake or a hint come back a little later.
+
+
+My games
+--------
+In the Puzzles tab, enter a Chess.com or Lichess username and tap "Find my
+mistakes" (pasting PGN works too). The trainer fetches the player's recent
+public games, checks every move with a chess engine and turns clear mistakes
+into puzzles: missed chances, missed only-moves and the player's own blunders.
+
+Where the continuation is clear, a solution runs over several moves. After
+solving, a note below the board says what happened in the game, which line was
+better and what it wins. After three clean solves on different days a position
+moves to the pile "Solved mistakes", where it can be repeated at any time; a
+mistake there puts it back with the open ones.
+
+The analysis runs on the player's device and takes about half a minute per
+game. Nothing is uploaded; the only outside requests are the game downloads
+from Chess.com or Lichess.
+
 
 Files
-  index.html, de.html       the trainer (English and German)
-  course.js                 the beginner course: introduction, worked examples, help that fades, mixed rounds, final round
-  games.js, engine/         "My games": turns mistakes from a player's own games into puzzles (engine/ is Stockfish.js, GPL-3.0, a separate program)
-  data/canon.json           the 12 motif lessons of the beginner course
-  data/course.json          introduction steps, mixed rounds and final round of the beginner course
-  cover.jpg                 the banner picture
-  data/band-*.json          10,500 puzzles in 21 rating bands (600 to 2600+), loaded as a player needs them
-  credits.html              sources and licences (keep it linked: the piece set requires attribution)
+-----
+This folder IS the website. index.html must stay at the top level, next to
+the other files and folders.
+
+  index.html, de.html     the trainer (English and German)
+  course.js               the beginner course
+  games.js                "My games"
+  engine/                 Stockfish.js, the chess engine used by "My games".
+                          A separate program under the GNU GPL v3; see
+                          engine/README.txt
+  data/band-*.json        10,500 puzzles in 21 rating bands (600 to 2600+),
+                          loaded as a player needs them
+  data/master-*.json      the Master Time puzzles, by rating band
+  data/canon.json         the 12 lessons of the beginner course
+  data/course.json        introduction, mixed rounds and final round of the
+                          beginner course
+  pieces/                 the piece styles
+  cover.jpg               the banner picture
+  credits.html            sources and licences (keep it linked: some piece
+                          sets require attribution)
   privacy.html, imprint.html
-  pieces/                   the two extra piece styles (Modern, Fantasy)
-  LICENSE-*.txt, COPYRIGHT-*.txt   licence texts of the three piece sets (keep them in the folder)
+  COPYRIGHT.txt           copyright notice for Fade Chess
+  LICENSE-*.txt, COPYRIGHT-*.txt   licence texts of the piece sets (keep them
+                          in the folder)
+  .nojekyll               tells GitHub Pages to serve the folder as it is
+
+
+Updating the site
+-----------------
+The site is served by GitHub Pages from the main branch of this repository.
+Replace the files here with the new version of the folder and commit to main;
+the live site follows within a minute or two. Visitors may need to reload the
+page once to get the new version.
+
+After an update, open the site once on a phone and once on a computer and
+solve a puzzle.
+
+
+Copyright and licences
+----------------------
+Copyright (c) 2026 Bernd Marquardt. All rights reserved.
+Fade Chess is not open source; see COPYRIGHT.txt.
+Contact: brndmrqdt@icloud.com
+
+Third-party material keeps its own licence: the puzzles come from the Lichess
+puzzle database (CC0), the piece sets and the chess engine are listed in
+credits.html and COPYRIGHT.txt.
