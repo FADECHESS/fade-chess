@@ -13,6 +13,7 @@ const OG={SET:'My games', ENGINE:'engine/stockfish-19-lite-single.js',
   LOSS:0.2,      // a move counts as a mistake from this loss of winning chances (scale −1 … +1)
   GAP:0.2,       // the solution must be this much better than the second-best move
   PER_GAME:4, NEED:3, EVERY:10, MIN_PLY:6, MAX_PLY:240,
+  AUTO_N:10, AUTO_LOAD:15*60000, AUTO_BACK:3*3600000,   // automatic update: at most this many new games per run; not more often than this after loading the page / while it stays open
   MORE:3};       // a solution is extended by up to this many further moves of yours, as long as each one is clearly best
 const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 function own(){ const o=prog.own||(prog.own={}); o.seen=o.seen||{}; o.st=o.st||{}; if(o.mix===undefined) o.mix=true; return o; }
@@ -110,14 +111,14 @@ function toGame(pgn, user, extra){ const r=replay(pgn); if(r.skip||!r.moves||r.m
   const url=okUrl((extra&&extra.url)||h.Link||(/^https:/.test(h.Site||'')?h.Site:''));
   return {fens:r.fens, moves:r.moves, sans:r.sans, color, url, id:url||('h'+hash(r.moves.join(''))), opp:clean(color==='w'?h.Black:h.White,24)||'?', date:clean((h.UTCDate||h.Date||'').replace(/\./g,'-'),10),
     tc:clean((extra&&extra.tc)||h.TimeControl,14), ts:(extra&&extra.ts)||Date.parse((h.UTCDate||h.Date||'').replace(/\./g,'-'))||0}; }
-async function fetchChessCom(user, n, tc){ const base='https://api.chess.com/pub/player/'+encodeURIComponent(user.toLowerCase())+'/games/';
+async function fetchChessCom(user, n, tc, since){ const base='https://api.chess.com/pub/player/'+encodeURIComponent(user.toLowerCase())+'/games/';
   const r=await fetch(base+'archives'); if(r.status===404) throw {code:'nouser'}; if(!r.ok) throw {code:'http', status:r.status};
-  const arch=((await r.json()).archives||[]).filter(u=>/^https:\/\/api\.chess\.com\/pub\/player\/[^/]+\/games\/\d{4}\/\d{2}$/.test(u)); const want=new Set(TC[tc].cc), seen=own().seen, out=[]; let months=0;
-  for(let i=arch.length-1;i>=0 && out.length<n && months<8;i--, months++){ const m=await fetch(arch[i]); if(!m.ok) continue; const gs=((await m.json()).games||[]).slice().reverse();
-    for(const x of gs){ if(out.length>=n) break; if(x.rules!=='chess'||!want.has(x.time_class)||!x.pgn||seen[okUrl(x.url)]) continue; const g=toGame(x.pgn,user,{url:x.url,tc:x.time_class,ts:(x.end_time||0)*1000}); if(g) out.push(g); } }
+  const arch=((await r.json()).archives||[]).filter(u=>/^https:\/\/api\.chess\.com\/pub\/player\/[^/]+\/games\/\d{4}\/\d{2}$/.test(u)); const want=new Set(TC[tc].cc), seen=own().seen, out=[]; let months=0, old=false;
+  for(let i=arch.length-1;i>=0 && out.length<n && months<8 && !old;i--, months++){ const m=await fetch(arch[i]); if(!m.ok) continue; const gs=((await m.json()).games||[]).slice().reverse();
+    for(const x of gs){ if(out.length>=n) break; if(since && (x.end_time||0)*1000<=since){ old=true; break; } if(x.rules!=='chess'||!want.has(x.time_class)||!x.pgn||seen[okUrl(x.url)]) continue; const g=toGame(x.pgn,user,{url:x.url,tc:x.time_class,ts:(x.end_time||0)*1000}); if(g) out.push(g); } }
   return out; }
-async function fetchLichess(user, n, tc){ const want=Math.min(100,n+Object.keys(own().seen).length);
-  const r=await fetch('https://lichess.org/api/games/user/'+encodeURIComponent(user)+'?max='+want+'&perfType='+TC[tc].li+'&moves=true&tags=true&clocks=false&evals=false&opening=false');
+async function fetchLichess(user, n, tc, since){ const want=Math.min(100,n+Object.keys(own().seen).length);
+  const r=await fetch('https://lichess.org/api/games/user/'+encodeURIComponent(user)+'?max='+want+'&perfType='+TC[tc].li+'&moves=true&tags=true&clocks=false&evals=false&opening=false'+(since?'&since='+Math.floor(since+1):''));
   if(r.status===404) throw {code:'nouser'}; if(!r.ok) throw {code:'http', status:r.status};
   const seen=own().seen, out=[]; for(const pgn of splitPGN(await r.text())){ if(out.length>=n) break; const g=toGame(pgn,user); if(g&&!seen[g.id]) out.push(g); } return out; }
 function gamesFromPGN(text, user){ const parts=splitPGN(text); let u=String(user||'').trim();
@@ -128,8 +129,8 @@ function gamesFromPGN(text, user){ const parts=splitPGN(text); let u=String(user
 let run=null;
 function info(t){ const e=$('ogInfo'); if(e) e.textContent=t; }
 function busy(on){ $('ogGo').disabled=on; $('ogPgnGo').disabled=on; $('ogStop').classList.toggle('hidden',!on); $('ogBarW').classList.toggle('hidden',!on); if(!on) $('ogBar').style.width='0%'; }
-async function process(games){ if(run) return; if(!games.length){ info(T('Keine neuen Partien gefunden – alle passenden Partien sind schon ausgewertet.','No new games found – all matching games have already been analysed.')); return; }
-  const ctl=run={stop:false}; busy(true); let lock=null; try{ lock=await navigator.wakeLock.request('screen'); }catch(e){}
+async function process(games, auto){ if(run) return; if(!games.length){ if(!auto) info(T('Keine neuen Partien gefunden – alle passenden Partien sind schon ausgewertet.','No new games found – all matching games have already been analysed.')); return; }
+  const ctl=run={stop:false}; busy(true); let lock=null; if(!auto) try{ lock=await navigator.wakeLock.request('screen'); }catch(e){}
   const eng=new Engine(); let found=0, done=0; const kinds={ownMissed:0, ownSave:0, ownPunish:0};
   try{ info(T('Lade die Schach-Engine …','Loading the chess engine …'));
     try{ await eng.start(); }catch(e){ info(T('Die Schach-Engine konnte nicht gestartet werden. Lade die Seite neu und versuche es noch einmal.','The chess engine could not be started. Reload the page and try again.')); return; }
@@ -138,13 +139,14 @@ async function process(games){ if(run) return; if(!games.length){ info(T('Keine 
         info(T('Partie ','Game ')+(done+1)+'/'+games.length+T(' gegen ',' vs ')+g.opp+' · '+T('Stellung ','position ')+i+'/'+n+' · '+found+T(' Puzzles bisher',' puzzles so far')); });
       if(res===null) break; const ids=new Set(puzzles.map(p=>p.id));
       for(const p of res) if(!ids.has(p.id)){ puzzles.push(p); ids.add(p.id); found++; kinds[p.theme]++; }
-      const o=own(); o.seen[g.id]=1; o.games=(o.games||0)+1; done++; savePuzzles(); saveProg(); }
+      const o=own(); o.seen[g.id]=1; o.games=(o.games||0)+1; o.maxTs=Math.max(o.maxTs||0,g.ts||0); done++; savePuzzles(); saveProg(); }
     { const o=own(), k=Object.keys(o.seen); if(k.length>1500){ for(const x of k.slice(0,k.length-1500)) delete o.seen[x]; saveProg(); } }
     $('ogBar').style.width='100%';
-    info((ctl.stop?T('Angehalten: ','Stopped: '):'')+done+T(done===1?' Partie ausgewertet · ':' Partien ausgewertet · ',done===1?' game analysed · ':' games analysed · ')+found+T(' neue Puzzles',' new puzzles')
+    info((auto?T('Automatisch aktualisiert · ','Updated automatically · '):'')+(ctl.stop?T('Angehalten: ','Stopped: '):'')+done+T(done===1?' Partie ausgewertet · ':' Partien ausgewertet · ',done===1?' game analysed · ':' games analysed · ')+found+T(' neue Puzzles',' new puzzles')
       +(found?' ('+T('eigene Fehler: ','my blunders: ')+kinds.ownPunish+T(', verpasste Chancen: ',', missed chances: ')+kinds.ownMissed+T(', einzige Züge: ',', only moves: ')+kinds.ownSave+')':'')
       +((found||ctl.stop||!done)?'':T(' – keine klaren Fehler mit eindeutig bestem Zug gefunden.',' – no clear mistakes with a single best move found.')));
     panelSync(); if(typeof renderSets==='function') renderSets(); renderHud(); if($('mode').value==='own' && !cur) load(pick());
+    if(auto && found) toast('♟ '+found+T(found===1?' neues Puzzle aus deinen Partien':' neue Puzzles aus deinen Partien',found===1?' new puzzle from your games':' new puzzles from your games'));
   } finally { eng.stop(); run=null; busy(false); try{ lock&&lock.release(); }catch(e){} } }
 async function sync(){ if(run) return; const site=$('ogSite').value, user=$('ogUser').value.trim(), n=+$('ogN').value||10, tc=$('ogTc').value;
   if(!/^[\w\-]{2,30}$/.test(user)){ info(T('Bitte gib deinen Benutzernamen ein.','Please enter your username.')); return; }
@@ -159,6 +161,18 @@ async function sync(){ if(run) return; const site=$('ogSite').value, user=$('ogU
 async function syncPGN(){ if(run) return; const text=$('ogPgn').value; if(!/\[\w+\s+"/.test(text)){ info(T('Füge zuerst Partien im PGN-Format ein.','Paste games in PGN format first.')); return; }
   const r=gamesFromPGN(text, $('ogUser').value); if(r.user && !$('ogUser').value.trim()) $('ogUser').value=r.user;
   if(!r.games.length && !splitPGN(text).length){ info(T('Keine lesbaren Partien gefunden.','No readable games found.')); return; } await process(r.games.slice(0,60)); }
+
+// ---------- automatic update: when the page is opened (and while it stays open), fetch the games played since the last analysed one ----------
+let autoBusy=false;
+function lastTs(){ const o=own(); if(o.maxTs) return o.maxTs; let m=0; for(const p of ownList()) if(p.own&&p.own.ts>m) m=p.own.ts; return m||Date.now()-14*86400000; }
+function hhmm(t){ const d=new Date(t); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+async function autoSync(gap){ const o=own(); if(run||autoBusy||o.auto===false||!o.games||!/^[\w\-]{2,30}$/.test(o.user||'')||navigator.onLine===false||document.visibilityState==='hidden') return;
+  if(Date.now()-(o.autoT||0)<gap) return; autoBusy=true; let games=null;
+  try{ games=await (o.site==='lichess'?fetchLichess:fetchChessCom)(o.user,OG.AUTO_N,TC[o.tc]?o.tc:'std',lastTs()); }catch(e){}
+  autoBusy=false; if(!games) return;                                      // offline or the site did not answer: try again next time
+  own().autoT=Date.now(); saveProg(); if(run) return;
+  if(!games.length){ info(T('Automatisch geprüft um ','Checked automatically at ')+hhmm(Date.now())+T(': keine neuen Partien.',': no new games.')); return; }
+  await process(games.reverse(),true); }                                  // oldest first, so an interrupted run continues where it stopped
 
 // ---------- the pile ----------
 function ownList(){ return puzzles.filter(p=>p.src==='own'); }
@@ -226,10 +240,100 @@ function ownWhy(p){ try{ const o=p.own; if(!o) return ''; const S0=new State(p.f
       let ref=''; const pu=sanToUci(P.p,o.played); if(pu&&legalU(P.p,pu)&&o.ref&&o.ref.length){ const l=sanLine(P.clone().step(pu),o.ref,3); if(l) ref=T(' Darauf folgt ',' That allows ')+esc(l)+(o.e2?' – '+esc(evalTxt(o.e2)):'')+'.'; }
       h+='<p>'+T('In der Partie hast du ','In the game you played ')+B((pu?num(P,pu):o.played))+T(' gespielt.','.')+ref+'</p>';
       h+='<p>'+B(T(o.t==='ownSave'?'Der einzige Zug: ':'Besser: ',o.t==='ownSave'?'The only move: ':'Better: '))+esc(sanLine(P,full,10))+(mine?' – '+esc(evalTxt(mine)):'')+'. '+esc(mvText(P.p,sol[0]))+' '+esc(matTxt(m,true,mine))+'</p>'; }
+    const ks=ownPrin(p); if(ks.length) h+='<p>'+B(T(ks.length>1?'Prinzipien: ':'Prinzip: ',ks.length>1?'Principles: ':'Principle: '))+esc(ks.map(prName).join(' · '))+'</p>';
     return h; }catch(e){ return ''; } }
 function whyShow(p){ let el=$('ownWhy'); if(!el){ const sub=$('sub'); if(!sub) return; (sub.closest('.status')||sub).insertAdjacentHTML('afterend','<div id="ownWhy" class="hidden"></div>'); el=$('ownWhy');
     const css=document.createElement('style'); css.textContent='#ownWhy{margin-top:10px;padding:8px 10px;border-left:3px solid #7df9ff;background:#ffffff0d;border-radius:0 8px 8px 0;font-size:13.5px;line-height:1.45;text-align:left}#ownWhy h3{margin:0 0 4px;font-size:13px;opacity:.75;font-weight:600}#ownWhy p{margin:0 0 6px}#ownWhy p:last-child{margin:0}'; document.head.appendChild(css); }
   const h=p?ownWhy(p):''; el.innerHTML=h; el.classList.toggle('hidden',!h); }
+// ---------- core principles: which rule of thumb did the move in the game break? ----------
+// Worked out from the position, the move played and the engine's reply that are stored with each puzzle – so it also works for puzzles made earlier.
+const PR={
+ safe:    ['Blunder-Check: Ist das Zielfeld sicher?','Du hast eine Figur auf ein Feld gestellt, auf dem sie verloren geht. Frage vor jedem Zug: Wer greift das Zielfeld an, und wer deckt es?',
+           'Blunder check: is the square safe?','You put a piece on a square where it is lost. Before every move, ask: who attacks the square I am going to, and who defends it?'],
+ threat:  ['Erst die Drohung des Gegners','Die Drohung stand schon auf dem Brett, bevor du gezogen hast. Frage nach jedem gegnerischen Zug zuerst: Was will er als Nächstes schlagen?',
+           'Your opponent\'s threat comes first','The threat was already on the board before you moved. After every move of your opponent, ask first: what does it want to take next?'],
+ guard:   ['Jede Figur hat eine Aufgabe','Dein Zug hat einer anderen Figur den Schutz genommen oder eine Linie geöffnet. Frage: Was deckt oder verstellt die Figur, die ich gerade ziehen will?',
+           'Every piece has a job','Your move took the protection away from another piece or opened a line. Ask: what does the piece I am about to move protect or block?'],
+ trade:   ['Abtausch erst durchzählen','Du hast geschlagen, und unterm Strich hat es Material gekostet. Zähle vor dem Schlagen Angreifer und Verteidiger – und was am Ende vom Brett verschwindet.',
+           'Count before you trade','You captured, and in the end it cost material. Before capturing, count attackers and defenders – and what leaves the board at the end.'],
+ reply:   ['Zwingende Antworten des Gegners prüfen','Nach deinem Zug hatte der Gegner ein Schach oder einen Doppelangriff. Prüfe vor dem Ziehen seine Schachs, Schlagzüge und Drohungen in der neuen Stellung.',
+           'Check your opponent\'s forcing replies','After your move your opponent had a check or a double attack. Before moving, look at the checks, captures and threats in the new position.'],
+ king:    ['Königssicherheit geht vor','Dein König stand im Feuer, und der Zug hat nichts dagegen getan. Wenn Figuren auf deinen König zielen, kommt seine Sicherheit vor allem anderen.',
+           'King safety comes first','Your king was under fire and the move did nothing about it. When pieces aim at your king, its safety comes before everything else.'],
+ backrank:['Luftloch für den König','Dein König saß hinter den eigenen Bauern fest und wurde auf der Grundreihe matt gesetzt. Ein Luftloch oder eine Figur, die die Grundreihe deckt, verhindert das.',
+           'Give your king an escape square','Your king was stuck behind its own pawns and got mated on the back rank. An escape square, or a piece guarding the back rank, prevents that.'],
+ shield:  ['Bauern vor dem König bleiben stehen','Du hast einen Bauern vor deinem König gezogen und ihm damit die Deckung genommen. Diese Bauern ziehen nur, wenn es wirklich sein muss.',
+           'Leave the pawns in front of your king','You moved a pawn in front of your king and weakened its shelter. Those pawns only move when they really have to.'],
+ castle:  ['Früh rochieren','Dein König stand noch in der Mitte, als es taktisch wurde. Bring ihn mit der Rochade in Sicherheit, bevor die Stellung sich öffnet.',
+           'Castle early','Your king was still in the middle when the tactics started. Castle it into safety before the position opens up.'],
+ develop: ['Erst alle Figuren entwickeln','In der Eröffnung hast du Zeit verloren, während noch Figuren auf der Grundreihe standen. Erst Springer und Läufer heraus und rochieren – Dame, Randbauern und zweite Züge derselben Figur kommen später.',
+           'Develop all your pieces first','In the opening you lost time while pieces were still on the back rank. Knights and bishops out and castle first – the queen, wing pawns and second moves of the same piece come later.'],
+ convert: ['Auf Gewinn stehend: einfach spielen','Du standest klar auf Gewinn und hast den Vorteil mit einem Zug hergegeben. Wer vorne liegt, sichert zuerst alles ab und tauscht dann ab.',
+           'When you are winning, keep it simple','You were clearly winning and gave the advantage away in one move. When you are ahead, make everything safe first and then trade pieces.'],
+ free:    ['Freie Figuren schlagen','Beim Gegner hing etwas, und du hast es stehen lassen. Schau vor jedem Zug: Steht irgendwo etwas ungedeckt oder zu schwach gedeckt?',
+           'Take free pieces','Something of your opponent\'s was hanging and you left it there. Before every move, check: is anything unprotected or protected too little?'],
+ forcing: ['Schach, Schlagen, Drohung – in dieser Reihenfolge','Es gab einen zwingenden Zug, den du nicht gespielt hast. Geh vor jedem Zug erst alle Schachs durch, dann alle Schlagzüge, dann die Drohungen.',
+           'Checks, captures, threats – in that order','There was a forcing move you did not play. Before every move, go through all checks first, then all captures, then the threats.'],
+ better:  ['Guter Zug gefunden? Such einen besseren','Dein Zug war nicht schlecht gemeint, aber es gab einen deutlich stärkeren. Sammle zwei oder drei Kandidatenzüge, bevor du dich entscheidest.',
+           'Found a good move? Look for a better one','Your move was not unreasonable, but there was a much stronger one. Collect two or three candidate moves before you decide.'],
+ only:    ['In Gefahr: alle Verteidigungen sammeln','Nur ein Zug hielt die Stellung. Wenn etwas droht, geh alle Verteidigungen durch: schlagen, dazwischenziehen, wegziehen, decken, Gegendrohung.',
+           'In danger: list every defence','Only one move held the position. When something is threatened, go through every defence: capture, block, move away, protect, counter-threat.'],
+ check:   ['Blunder-Check vor jedem Zug','Der Zug hat dem Gegner etwas erlaubt, das du nicht gesehen hast. Frage vor dem Loslassen: Was kann er nach meinem Zug, das er jetzt noch nicht kann?',
+           'Blunder check before every move','The move allowed your opponent something you did not see. Before you let go, ask: what can they do after my move that they cannot do now?']};
+const prName=k=>PR[k][EN?2:0], prText=k=>PR[k][EN?3:1];
+const SV={p:1,n:3,b:3,r:5,q:9,k:99};
+function flipTurn(q){ return Object.assign({},q,{turn:q.turn==='w'?'b':'w', ep:'-'}); }
+function see(q,t,depth){ const w=q.turn==='w', v=q.b[t]; if(!v||isWhite(v)===w||(depth||0)>12) return 0; let bf=-1, bv=1e9;         // best material the side to move can win by capturing on t
+  for(let i=0;i<64;i++){ const c=q.b[i]; if(!c||isWhite(c)!==w) continue; const cv=SV[c.toLowerCase()]; if(cv>=bv) continue; if(legalTargets(q,i).includes(t)){ bf=i; bv=cv; } }
+  if(bf<0) return 0; const r=Math.floor(t/8), u=idxSq(bf)+idxSq(t)+((q.b[bf].toLowerCase()==='p'&&(r===0||r===7))?'q':''); const vv=v.toLowerCase()==='k'?0:SV[v.toLowerCase()];
+  return Math.max(0, vv-see(applyMove(q,u),t,(depth||0)+1)); }
+function capGain(q,u){ const k=mvKind(q,u); if(!k.cap) return 0; return SV[k.cap]-see(applyMove(q,u),sqIdx(u.slice(2,4))); }      // what a capture wins once the exchange on that square is played out
+function prinFind(p){ const o=p.own, out=[], add=k=>{ if(!out.includes(k)) out.push(k); }; if(!o) return out; const S0=new State(p.fen); if(!legalU(S0.p,p.moves[0])) return out;
+  const punish=o.t==='ownPunish', neg=v=>v?(v.m!=null?{m:-v.m}:{c:-v.c}):null; let Y, rights, u, ref, after, before=null;       // Y = the position in which you went wrong, u = your move, ref = what followed
+  if(punish){ Y=S0.p; rights=S0.rights; u=p.moves[0]; ref=p.moves.slice(1).concat(o.pv||[]); after=neg(o.e1); before=o.e0||null; }
+  else { const S=S0.clone().step(p.moves[0]); Y=S.p; rights=S.rights; u=sanToUci(Y,o.played)||''; ref=o.ref||[]; after=o.e2||null; }
+  const me=Y.turn==='w';
+  if(!punish && legalU(Y,p.moves[1])){ const kb=mvKind(Y,p.moves[1]);                                // the chance you missed
+    if(kb.cap && !kb.mate && capGain(Y,p.moves[1])>=SV[kb.cap]) add('free');
+    else if(kb.mate||kb.check||kb.cap||kb.promo||kb.hits.length||(o.e1&&o.e1.m>0)) add('forcing'); }
+  if(u && legalU(Y,u)){ const uk=mvKind(Y,u), A=applyMove(Y,u), r0=ref[0], myTo=sqIdx(u.slice(2,4)), kq=kingSq(Y.b,me); let checks=0, mated=null;
+    { let q=A, opp=true; for(const m of ref.slice(0,12)){ if(!legalU(q,m)) break; const k=mvKind(q,m); if(opp&&k.check) checks++; if(k.mate){ if(opp) mated={k, to:sqIdx(m.slice(2,4)), b:applyMove(q,m).b}; break; } q=applyMove(q,m); opp=!opp; } }
+    const mateIn=!!(after&&after.m!=null&&after.m<0);
+    if(r0 && legalU(A,r0)){ const k=mvKind(A,r0), to=sqIdx(r0.slice(2,4));
+      if(k.cap && capGain(A,r0)>0){ if(to===myTo && !uk.castle) add(uk.cap?'trade':'safe'); else { const N=flipTurn(Y); add(legalU(N,r0)&&capGain(N,r0)>0?'threat':'guard'); } }
+      else if(!k.mate && ((k.check&&!mateIn) || k.hits.length)) add('reply'); }
+    if(mated){ const ks=kingSq(mated.b,me), home=me?7:0; add(Math.floor(ks/8)===home && Math.floor(mated.to/8)===home && (mated.k.pc==='r'||mated.k.pc==='q'||mated.k.promo) ? 'backrank' : 'king'); }
+    else if(mateIn || checks>=2) add('king');
+    const kr=Math.floor(kq/8), kf=kq%8, from=sqIdx(u.slice(0,2)), danger=mateIn||checks>0;
+    if(uk.pc==='p' && !uk.cap && danger && kr===(me?7:0) && (kf<=2||kf>=5) && Math.floor(from/8)===(me?6:1) && Math.abs(from%8-kf)<=1) add('shield');
+    if(!uk.castle && danger && (o.mv||0)>=7 && kq===(me?60:4) && (me?/[KQ]/:/[kq]/).test(rights)) add('castle');
+    if((o.mv||99)<=12 && !uk.cap && !uk.castle){ const homes=me?[[57,'N'],[62,'N'],[58,'B'],[61,'B']]:[[1,'n'],[6,'n'],[2,'b'],[5,'b']], undev=homes.filter(h=>Y.b[h[0]]===h[1]).length, f=from%8;
+      if(undev>=2 && (uk.pc==='q' || uk.pc==='r' || (uk.pc==='k') || ((uk.pc==='n'||uk.pc==='b') && !homes.some(h=>h[0]===from)) || (uk.pc==='p' && (f<=1||f>=6)))) add('develop'); }
+    if(punish && before && (before.m>0 || before.c>=300) && after && after.m==null && after.c<=100) add('convert'); }
+  if(!out.length) add(punish?'check':o.t==='ownSave'?'only':'better');
+  return out.slice(0,3); }
+const prCache=new Map();
+function ownPrin(p){ if(!p||!p.own) return []; if(prCache.has(p.id)) return prCache.get(p.id); let r=[]; try{ r=prinFind(p); }catch(e){ r=[]; } prCache.set(p.id,r); return r; }
+
+// ---------- the popup before solving ----------
+let popEl=null, popSkip=false;
+function popKey(e){ if(!popEl) return; if(e.key==='Enter'||e.key==='Escape'||e.key===' '){ e.preventDefault(); e.stopPropagation(); popClose(); } }
+function popDrop(){ if(!popEl) return null; const p=popEl._p; popEl.remove(); popEl=null; document.removeEventListener('keydown',popKey,true); return p; }
+function popClose(){ const p=popDrop(); if(p && cur===p && !solved){ popSkip=true; try{ load(p); } finally { popSkip=false; } } }     // start the puzzle afresh: the move is played again and the clock starts now
+function popShow(p){ const ks=ownPrin(p); if(!ks.length) return; const o=p.own;
+  if(!$('ownPopCss')){ const css=document.createElement('style'); css.id='ownPopCss'; css.textContent='#ownPop{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.66);display:flex;align-items:center;justify-content:center;padding:14px}'
+    +'#ownPop .box{background:var(--panel);color:var(--text);border-radius:14px;border-top:3px solid var(--acc);padding:16px;width:100%;max-width:430px;max-height:88vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.6);text-align:left}'
+    +'#ownPop .k{font-size:12px;color:var(--muted)}#ownPop h2{font-size:16px;margin:4px 0 10px;line-height:1.3}#ownPop .pr{background:var(--panel2);border-radius:10px;padding:9px 11px;margin-bottom:8px}'
+    +'#ownPop .pr b{display:block;font-size:14.5px;margin-bottom:3px;color:var(--acc)}#ownPop .pr span{font-size:13.5px;line-height:1.45}#ownPop .t{font-size:13px;color:var(--muted);margin:10px 0 12px}#ownPop button{width:100%;padding:11px 14px;font-size:15px}'; document.head.appendChild(css); }
+  const d=document.createElement('div'); d.id='ownPop'; d.setAttribute('role','dialog'); d.setAttribute('aria-modal','true'); d.setAttribute('aria-labelledby','ownPopH');
+  d.innerHTML='<div class="box"><div class="k">♟ '+esc(T('Deine Partie gegen ','Your game vs ')+o.opp+T(', Zug ',', move ')+o.mv)+(o.date?' · '+esc(o.date):'')+'</div>'
+    +'<h2 id="ownPopH">'+(o.t==='ownPunish'?T('Du hast '+esc(o.played)+' gespielt. ','You played '+esc(o.played)+'. '):'')+T(ks.length>1?'Dein Zug verstieß gegen diese Prinzipien:':'Dein Zug verstieß gegen dieses Prinzip:',ks.length>1?'Your move broke these principles:':'Your move broke this principle:')+'</h2>'
+    +ks.map(k=>'<div class="pr"><b>'+esc(prName(k))+'</b><span>'+esc(prText(k))+'</span></div>').join('')
+    +'<p class="t">'+(o.t==='ownPunish'?T('Gleich siehst du deinen Zug noch einmal. Dann bist du auf der anderen Seite am Zug: Finde die Bestrafung.','You will see your move once more. Then you play the other side: find the punishment.')
+      :o.t==='ownSave'?T('Jetzt mit dem Prinzip im Kopf: Finde den einzigen Zug, der die Stellung hält.','Now with the principle in mind: find the only move that holds the position.'):T('Jetzt mit dem Prinzip im Kopf: Finde den Zug, den du in der Partie ausgelassen hast.','Now with the principle in mind: find the move you left out in the game.'))+'</p>'
+    +'<button class="b p" id="ownPopGo">'+T('Zum Puzzle','To the puzzle')+'</button></div>';
+  d._p=p; d.onclick=e=>{ if(e.target===d) popClose(); }; document.body.appendChild(d); popEl=d; $('ownPopGo').onclick=popClose; document.addEventListener('keydown',popKey,true); try{ $('ownPopGo').focus(); }catch(e){} }
+
 // ---------- hooks into the trainer ----------
 { const f=filtered; filtered=function(){ return f().filter(p=>p.src!=='own'); }; }                 // own-game positions stay out of the other piles and filters
 { const f=pick; pick=function(){ return $('mode').value==='own' ? ownPick() : f(); }; }
@@ -245,24 +349,28 @@ function whyShow(p){ let el=$('ownWhy'); if(!el){ const sub=$('sub'); if(!sub) r
     if(prog.days[d] && m==='own') prog.days[d].new=nw||0;                         // not a "new card" of the spaced-repetition mode
     $('sub').textContent=ownLine(cur); whyShow(cur); saveProg(); renderHud(); }; }
 { const f=finishAfterReveal; finishAfterReveal=function(){ f(); if(cur&&cur.src==='own'){ $('sub').textContent=ownLine(cur); whyShow(cur); renderHud(); } }; }
-{ const f=load; load=function(p){ ownAlt=false; whyShow(null); f(p); const m=$('mode').value;
+{ const f=load; load=function(p){ popDrop(); ownAlt=false; whyShow(null); f(p); const m=$('mode').value;
+    if(p && p.src==='own' && p.own && !popSkip && own().pop!==false && m!=='study') popShow(p);
     if(!p && m==='own' && own().view==='done'){ setMsg(T('Noch keine gelösten Fehler','No solved mistakes yet'), T('Sobald du einen Fehler aus deinen Partien oft genug sauber gelöst hast, landet er auf diesem Stapel und du kannst ihn hier wiederholen.','As soon as you have solved a mistake from your games cleanly often enough, it lands on this pile and you can repeat it here.')); }
     else if(!p && m==='own'){ const n=ownList().length; setMsg(n?(ownOpen().length?T('Meine Partien: für heute erledigt ✓','My games: done for today ✓'):T('Alle Fehler gelöst 🎉','All mistakes solved 🎉')):T('Noch keine Partien ausgewertet','No games analysed yet'),
         n?(ownOpen().length?T('Die offenen Stellungen kommen morgen wieder. Oder werte neue Partien aus.','The open positions return tomorrow. Or analyse new games.'):T('Werte neue Partien aus, um Nachschub zu bekommen.','Analyse new games to get more.')):T('Im Reiter „Puzzles“ unter „Meine Partien“ holst du deine Partien und machst aus deinen Fehlern Puzzles.','In the Puzzles tab, under "My games", fetch your games and turn your mistakes into puzzles.')); }
     if(p && p.src==='own' && p.own){ const o=p.own, lab=T('Partie gegen ','Game vs ')+esc(o.opp);
       $('meta').innerHTML='<span>'+esc(queueKind)+'</span><span>'+(okUrl(p.url)?'<a href="'+p.url+'" style="color:var(--muted)">'+lab+'</a>':lab)+(o.date?' · '+esc(o.date):'')+' · '+esc(motifName(p.theme))+'</span>'; } }; }
-if(typeof loadResume==='function'){ const f=loadResume; loadResume=function(p,r){ whyShow(null); return f(p,r); }; }
+if(typeof loadResume==='function'){ const f=loadResume; loadResume=function(p,r){ popDrop(); whyShow(null); return f(p,r); }; }
 { const f=renderHud; renderHud=function(){ f(); const on=$('mode').value==='own', h=$('ownHud'); if(!h) return; h.classList.toggle('hidden',!on); if(!on) return;
     const all=ownList(), open=ownOpen(), todo=ownTodo(), dn=all.length-open.length, done=own().view==='done';
     if($('ownVOpen')){ $('ownVOpen').textContent=T('Offene Fehler','Open mistakes')+' ('+open.length+')'; $('ownVDone').textContent=T('Gelöste Fehler','Solved mistakes')+' ('+dn+')'; $('ownVOpen').classList.toggle('p',!done); $('ownVDone').classList.toggle('p',done); }
     $('ownInfo').textContent=done ? dn+T(' gelöste Stellungen aus deinen Partien, zum Wiederholen. Jede kommt einmal dran, bevor sich etwas wiederholt. Ein Fehler legt die Stellung zurück zu den offenen.',' solved positions from your games, to repeat. Each one comes up once before anything repeats. A mistake puts the position back with the open ones.')
       : all.length ? open.length+T(' offene Stellungen aus deinen Partien',' open positions from your games')+' · '+todo.length+T(' heute dran',' due today')+' · '+dn+T(' gelöst',' solved')+T(' – nach ',' – after ')+OG.NEED+T(' sauberen Lösungen an verschiedenen Tagen wandert eine Stellung auf den Stapel der gelösten Fehler; ein Fehler setzt auf 0.',' clean solves on different days a position moves to the solved pile; a mistake resets to 0.')
       : T('Hier trainierst du die Stellungen, in denen du in deinen eigenen Partien danebengegriffen hast.','Here you train the positions where you went wrong in your own games.'); }; }
-{ const f=modeNote; modeNote=function(){ f(); if($('mode').value==='own') $('modeNote').textContent=T('Stellungen aus deinen eigenen Partien, von einer Schach-Engine auf deinem Gerät gefunden. Drei Arten: verpasste Chance (es gab einen klar besten Zug), einziger Zug (nur einer hielt die Stellung) und eigener Fehler (du siehst die Stellung nach deinem Fehlzug von der anderen Seite und suchst die Bestrafung). Wo die Fortsetzung eindeutig ist, geht die Lösung über mehrere Züge. Nach dem Lösen steht unter dem Brett, was in der Partie geschah, welche Zugfolge besser war und was sie einbringt. Nach '+OG.NEED+' sauberen Lösungen ohne Tipp an verschiedenen Tagen wandert eine Stellung auf den Stapel der gelösten Fehler; dort kannst du sie jederzeit wiederholen, und ein Fehler legt sie zurück zu den offenen. Im Adaptiv-Modus kommt etwa jedes '+OG.EVERY+'. Puzzle aus diesem Stapel (abschaltbar im Reiter „Puzzles“). Diese Puzzles ändern dein Puzzle-Rating nicht.',
-      'Positions from your own games, found by a chess engine on your device. Three kinds: missed chance (there was one clearly best move), only move (just one move held the position) and my blunder (you see the position after your mistake from the other side and look for the punishment). Where the continuation is clear, the solution runs over several moves. After solving, a note below the board says what happened in the game, which line was better and what it wins. After '+OG.NEED+' clean solves without a hint on different days a position moves to the pile of solved mistakes; you can repeat it there at any time, and a mistake puts it back with the open ones. In Adaptive mode about every '+OG.EVERY+'th puzzle comes from this pile (you can switch that off in the Puzzles tab). These puzzles do not change your puzzle rating.'); }; }
-{ const f=renderStats; renderStats=function(){ f(); const el=$('ownStats'); if(!el) return; const all=ownList(), st=own().st; if(!all.length){ el.innerHTML='<div><span>'+T('Noch keine Partien ausgewertet','No games analysed yet')+'</span><span>–</span></div>'; return; }
+{ const f=modeNote; modeNote=function(){ f(); if($('mode').value==='own') $('modeNote').textContent=T('Stellungen aus deinen eigenen Partien, von einer Schach-Engine auf deinem Gerät gefunden. Drei Arten: verpasste Chance (es gab einen klar besten Zug), einziger Zug (nur einer hielt die Stellung) und eigener Fehler (du siehst die Stellung nach deinem Fehlzug von der anderen Seite und suchst die Bestrafung). Vor dem Lösen zeigt ein Hinweis, gegen welches Kernprinzip dein Zug in der Partie verstieß (abschaltbar im Reiter „Puzzles“). Wo die Fortsetzung eindeutig ist, geht die Lösung über mehrere Züge. Nach dem Lösen steht unter dem Brett, was in der Partie geschah, welche Zugfolge besser war und was sie einbringt. Nach '+OG.NEED+' sauberen Lösungen ohne Tipp an verschiedenen Tagen wandert eine Stellung auf den Stapel der gelösten Fehler; dort kannst du sie jederzeit wiederholen, und ein Fehler legt sie zurück zu den offenen. Im Adaptiv-Modus kommt etwa jedes '+OG.EVERY+'. Puzzle aus diesem Stapel (abschaltbar im Reiter „Puzzles“). Diese Puzzles ändern dein Puzzle-Rating nicht.',
+      'Positions from your own games, found by a chess engine on your device. Three kinds: missed chance (there was one clearly best move), only move (just one move held the position) and my blunder (you see the position after your mistake from the other side and look for the punishment). Before you solve, a note shows which core principle your move in the game broke (you can switch that off in the Puzzles tab). Where the continuation is clear, the solution runs over several moves. After solving, a note below the board says what happened in the game, which line was better and what it wins. After '+OG.NEED+' clean solves without a hint on different days a position moves to the pile of solved mistakes; you can repeat it there at any time, and a mistake puts it back with the open ones. In Adaptive mode about every '+OG.EVERY+'th puzzle comes from this pile (you can switch that off in the Puzzles tab). These puzzles do not change your puzzle rating.'); }; }
+{ const f=renderStats; renderStats=function(){ f(); const el=$('ownStats'); if(!el) return; const all=ownList(), st=own().st; if(!all.length){ el.innerHTML='<div><span>'+T('Noch keine Partien ausgewertet','No games analysed yet')+'</span><span>–</span></div>'; if($('ownPrStats')) $('ownPrStats').innerHTML=''; return; }
     const rows=['ownPunish','ownMissed','ownSave'].map(t=>{ const l=all.filter(p=>p.theme===t), tried=l.filter(p=>st[p.id]&&st[p.id].first!==undefined), ok=tried.filter(p=>st[p.id].first===1).length;
       return '<div><span>'+esc(motifName(t))+'</span><span>'+l.length+' · '+l.filter(p=>st[p.id]&&st[p.id].done).length+T(' gelöst',' solved')+(tried.length?' · '+Math.round(100*ok/tried.length)+T(' % beim ersten Versuch',' % at the first attempt'):'')+'</span></div>'; }).join('');
+    const cnt={}; for(const p of all) for(const k of ownPrin(p)) cnt[k]=(cnt[k]||0)+1;
+    const prRows=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([k,n])=>'<div><span>'+esc(prName(k))+'</span><span>'+n+' · '+Math.round(100*n/all.length)+' %</span></div>').join('');
+    if($('ownPrStats')) $('ownPrStats').innerHTML=prRows;
     el.innerHTML='<div><span>'+T('Ausgewertete Partien','Games analysed')+'</span><span>'+(own().games||0)+' · '+all.length+' Puzzles · '+(all.length/Math.max(1,own().games||1)).toFixed(1)+T(' pro Partie',' per game')+'</span></div>'+rows; }; }
 if(typeof aiExport==='function'){ const f=aiExport; aiExport=function(full){ return f(full).replace('\n- "moves" =','\n- Mode own = "My games": positions from the player\'s own games where an engine found a clear mistake. Themes ownMissed = a clearly best move was missed, ownSave = the only holding move was missed, ownPunish = the player\'s own blunder, to be refuted from the opponent\'s side. These are the most direct evidence of what costs the player points in real games.\n- "moves" ='); }; }
 if(typeof MOTIF!=='undefined'){ MOTIF.ownMissed=['Verpasste Chance','Missed chance']; MOTIF.ownSave=['Einziger Zug','Only move']; MOTIF.ownPunish=['Eigener Fehler','My blunder']; }
@@ -272,7 +380,7 @@ function panelSync(){ const n=ownList().length; $('ogTrain').classList.toggle('h
 function goTab(t){ const b=document.querySelector('.tabs button[data-tab="'+t+'"]'); if(b) b.click(); }
 function build_ui(){ const sets=$('tab-sets'); if(!sets||$('ownPanel')) return; const o=own();
   sets.insertAdjacentHTML('afterbegin','<div class="panel" id="ownPanel" style="margin-bottom:10px"><h2>♟ '+T('Meine Partien','My games')+' <span class="note" id="ogCount"></span></h2>'
-    +'<p class="note">'+T('Holt deine letzten Partien, prüft jeden deiner Züge mit einer Schach-Engine und macht aus deinen echten Fehlern Puzzles. Die Auswertung läuft auf deinem Gerät und dauert etwa eine halbe Minute pro Partie; lass die Seite so lange offen.','Fetches your recent games, checks every move of yours with a chess engine and turns your real mistakes into puzzles. The analysis runs on your device and takes about half a minute per game; keep the page open meanwhile.')+'</p>'
+    +'<p class="note">'+T('Holt deine letzten Partien, prüft jeden deiner Züge mit einer Schach-Engine und macht aus deinen echten Fehlern Puzzles. Die Auswertung läuft auf deinem Gerät und dauert etwa eine halbe Minute pro Partie; lass die Seite so lange offen. Nach der ersten Auswertung holt die Seite neue Partien von selbst, sobald du sie öffnest.','Fetches your recent games, checks every move of yours with a chess engine and turns your real mistakes into puzzles. The analysis runs on your device and takes about half a minute per game; keep the page open meanwhile. After the first analysis the page fetches new games by itself whenever you open it.')+'</p>'
     +'<div class="row" style="margin-top:0"><select id="ogSite" style="flex:1" aria-label="'+T('Plattform','Site')+'"><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option></select>'
     +'<input type="text" id="ogUser" style="flex:2" placeholder="'+T('Benutzername','Username')+'" aria-label="'+T('Benutzername','Username')+'" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30"></div>'
     +'<div class="row"><select id="ogN" style="flex:1" aria-label="'+T('Anzahl Partien','Number of games')+'">'+[5,10,20,40].map(n=>'<option value="'+n+'">'+T('letzte '+n+' Partien','last '+n+' games')+'</option>').join('')+'</select>'
@@ -280,6 +388,8 @@ function build_ui(){ const sets=$('tab-sets'); if(!sets||$('ownPanel')) return; 
     +'<div class="row"><button class="b p" id="ogGo">'+T('Meine Fehler finden','Find my mistakes')+'</button><button class="b hidden" id="ogStop">'+T('Anhalten','Stop')+'</button><button class="b hidden" id="ogTrain">'+T('Jetzt trainieren →','Train them now →')+'</button></div>'
     +'<div class="bar hidden" id="ogBarW"><i id="ogBar" style="width:0%"></i></div><div class="note" id="ogInfo" role="status"></div>'
     +'<label style="font-size:13px;display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="ogMix"> '+T('Im Adaptiv-Modus etwa jedes '+OG.EVERY+'. Puzzle aus meinen Partien nehmen','In Adaptive mode, take about every '+OG.EVERY+'th puzzle from my games')+'</label>'
+    +'<label style="font-size:13px;display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="ogAuto"> '+T('Beim Öffnen der Seite automatisch nach neuen Partien suchen und sie auswerten','When the page is opened, look for new games automatically and analyse them')+'</label>'
+    +'<label style="font-size:13px;display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="ogPop"> '+T('Vor jedem Puzzle aus meinen Partien zeigen, gegen welches Prinzip mein Zug verstieß','Before each puzzle from my games, show which principle my move broke')+'</label>'
     +'<details style="margin-top:10px"><summary class="note" style="cursor:pointer">'+T('… oder Partien als PGN einfügen','… or paste games as PGN')+'</summary>'
     +'<p class="note">'+T('Für heruntergeladene Partien. Der Benutzername oben sagt, welche Seite du bist; bleibt er leer, nehme ich den Namen, der am häufigsten vorkommt.','For downloaded games. The username above says which side is you; if it is empty, the name that appears most often is used.')+'</p>'
     +'<input type="file" id="ogFile" accept=".pgn,.txt" style="margin-top:4px"><textarea id="ogPgn" style="margin-top:8px" placeholder="[Event &quot;…&quot;] …"></textarea><div class="row"><button class="b" id="ogPgnGo">'+T('Eingefügte Partien auswerten','Analyse pasted games')+'</button></div></details>'
@@ -287,6 +397,8 @@ function build_ui(){ const sets=$('tab-sets'); if(!sets||$('ownPanel')) return; 
   $('ogSite').value=o.site==='lichess'?'lichess':'chesscom'; $('ogUser').value=o.user||''; $('ogN').value=String([5,10,20,40].includes(o.n)?o.n:10); $('ogTc').value=TC[o.tc]?o.tc:'std'; $('ogMix').checked=!!o.mix;
   $('ogGo').onclick=sync; $('ogPgnGo').onclick=syncPGN; $('ogStop').onclick=()=>{ if(run){ run.stop=true; info(T('Halte an …','Stopping …')); } };
   $('ogMix').onchange=()=>{ own().mix=$('ogMix').checked; saveProg(); };
+  $('ogAuto').checked=o.auto!==false; $('ogAuto').onchange=()=>{ own().auto=$('ogAuto').checked; saveProg(); if($('ogAuto').checked) autoSync(0); };
+  $('ogPop').checked=o.pop!==false; $('ogPop').onchange=()=>{ own().pop=$('ogPop').checked; saveProg(); };
   $('ogFile').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ $('ogPgn').value=String(r.result).slice(0,3000000); }; r.readAsText(f); };
   $('ogTrain').onclick=()=>{ $('mode').value='own'; $('mode').onchange(); goTab('train'); window.scrollTo({top:0}); };
   $('ogClear').onclick=()=>{ const b=$('ogClear'); if(!b.dataset.c){ b.dataset.c='1'; b.textContent=T('Wirklich löschen? (nochmal tippen)','Really delete? (tap again)'); setTimeout(()=>{ delete b.dataset.c; b.textContent=T('Alle Puzzles aus meinen Partien löschen','Delete all puzzles from my games'); },3000); return; }
@@ -295,10 +407,13 @@ function build_ui(){ const sets=$('tab-sets'); if(!sets||$('ownPanel')) return; 
   const view=v=>{ const o=own(); if((o.view||'open')===v) return; o.view=v; saveProg(); prog.resume=null; renderHud(); load(pick()); };
   if($('ownVOpen')){ $('ownVOpen').onclick=()=>view('open'); $('ownVDone').onclick=()=>view('done'); }
   if($('ownGo')) $('ownGo').onclick=()=>{ goTab('sets'); const p=$('ownPanel'); if(p) p.scrollIntoView({block:'start'}); };
-  const grid=document.querySelector('#tab-stats .stats'); if(grid) grid.insertAdjacentHTML('afterend','<h2 style="margin-top:14px">♟ '+T('Meine Partien','My games')+'</h2><div class="list" id="ownStats"></div>');
+  const grid=document.querySelector('#tab-stats .stats'); if(grid) grid.insertAdjacentHTML('afterend','<h2 style="margin-top:14px">♟ '+T('Meine Partien','My games')+'</h2><div class="list" id="ownStats"></div><h2 style="margin-top:14px">♟ '+T('Meine Partien: verletzte Prinzipien','My games: principles broken')+'</h2><p class="note">'+T('Wie oft welches Prinzip in den Fehlern aus deinen Partien steckt (Anteil an allen Stellungen; eine Stellung kann mehrere haben).','How often each principle shows up in the mistakes from your games (share of all positions; one position can have several).')+'</p><div class="list" id="ownPrStats"></div>');
   panelSync(); }
 build_ui(); modeNote(); renderHud();
 if(settings.mode==='own' && $('mode').value!=='own' && [...$('mode').options].some(x=>x.value==='own')) $('mode').value='own';
 if($('mode').value==='own'){ modeNote(); renderHud(); if(!cur || cur.src!=='own'){ if(typeof resumeOrPick==='function' && prog.resume && prog.resume.mode==='own') resumeOrPick(); else load(pick()); } }
-window.__og={replay, splitPGN, toGame, gamesFromPGN, State, OG, own, ownList, ownWhy};   // for tests
+setTimeout(()=>autoSync(OG.AUTO_LOAD),5000);
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') setTimeout(()=>autoSync(OG.AUTO_BACK),1500); });
+setInterval(()=>autoSync(OG.AUTO_BACK),30*60000);
+window.__og={replay, splitPGN, toGame, gamesFromPGN, State, OG, own, ownList, ownWhy, ownPrin, prinFind, see, capGain, autoSync, fetchChessCom, PR};   // for tests
 })();

@@ -77,6 +77,14 @@ better and what it wins. After three clean solves on different days a position
 moves to the pile "Solved mistakes", where it can be repeated at any time; a
 mistake there puts it back with the open ones.
 
+After the first analysis the page keeps the pile up to date by itself: each
+time it is opened (and every few hours while it stays open) it fetches the
+games played since the last analysed one, at most 10 per run, and analyses
+them in the background. Before each of these puzzles a popup names the core
+principle the move in the game broke (for example "Blunder check: is the
+square safe?" or "Your opponent's threat comes first"); the Stats tab counts
+how often each principle shows up. Both can be switched off in the Puzzles tab.
+
 The analysis runs on the player's device and takes about half a minute per
 game. Nothing is uploaded; the only outside requests are the game downloads
 from Chess.com or Lichess.
