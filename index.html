@@ -163,6 +163,14 @@ button.b{transition:transform .1s,background .2s}button.b:active{transform:scale
 .langsw{position:absolute;top:10px;right:10px;display:flex;gap:2px;padding:3px;border-radius:999px;background:rgba(7,3,22,.72);border:1px solid rgba(125,249,255,.6);box-shadow:0 0 12px rgba(255,63,208,.35);z-index:2}
 .langsw a{color:#cfefff;text-decoration:none;font:600 13px/1 system-ui,sans-serif;letter-spacing:.06em;padding:7px 11px;border-radius:999px}
 .langsw a.on{background:#7df9ff;color:#0a0420}
+.rchart{position:relative;margin-top:8px;touch-action:pan-y}
+.rchart svg{display:block;width:100%;height:auto;overflow:visible}
+.rchart .tip{position:absolute;top:0;transform:translateX(-50%);background:var(--panel2);border:1px solid #3a3f45;border-radius:7px;padding:3px 8px;font-size:12px;white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums}
+.rseg{display:inline-flex;gap:2px;background:var(--panel2);border-radius:8px;padding:2px}
+.rseg button{background:transparent;border:0;color:var(--muted);font-size:12px;padding:4px 9px;border-radius:6px;cursor:pointer}
+.rseg button.on{background:var(--panel);color:var(--text)}
+.rhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.rsum{font-size:13px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}.rsum b{color:var(--text)}
 </style>
 </head>
 <body>
@@ -270,6 +278,13 @@ button.b{transition:transform .1s,background .2s}button.b:active{transform:scale
 </div>
 
 <div id="tab-stats" class="hidden">
+  <div class="panel" id="ratingPanel" style="margin-bottom:10px">
+    <div class="rhead"><h2 id="rTitle" style="margin:0"></h2>
+      <div class="rseg" id="rView"><button data-v="p" class="on"></button><button data-v="d"></button></div></div>
+    <div class="rsum" id="rSum"></div>
+    <div class="rchart" id="rChart"></div>
+    <div class="note" id="rNote"></div>
+  </div>
   <div class="panel">
     <h2>Overview</h2>
     <div class="stats">
@@ -839,10 +854,10 @@ function levelUpdate(o){ if(!LEVELS||!cur||(cur.src!=='band'&&cur.src!=='master'
   const R=prog.rating||settings.level||1400, n=prog.ratingN||0; const S=(o.ok&&!o.reveal)?(o.hint?0.5:1):0; const E=1/(1+Math.pow(10,(cur.rating-R)/400)); const K=n<15?56:n<50?32:20;
   if(!prog.dayR||prog.dayR.d!==today()) prog.dayR={d:today(), r:R};
   const nr=Math.max(400, Math.min(3000, R+K*(S-E))); const d=Math.round(nr)-Math.round(R); rdUpdate(R, cur.rating, S); prog.rating=nr; prog.ratingN=n+1;
-  prog.rHist=(prog.rHist||[]).concat(Math.round(nr)).slice(-200); prog.calibN=(prog.calibN||0)+1; if(!prog.deck && calReady()) deckMake(); else if(prog.deck) deckAdapt();
+  prog.rHist=(prog.rHist||[]).concat(Math.round(nr)).slice(-200); rLogPush(nr); prog.calibN=(prog.calibN||0)+1; if(!prog.deck && calReady()) deckMake(); else if(prog.deck) deckAdapt();
   levelInfo(d);
   if(bandsNeeded().some(x=>bandLoaded[x]!==true)) loadBands().then(k=>{ if(k){ renderSets(); updateStats(); } }); loadMaster(); }
-function levelSet(v){ settings.level=v; prog.rating=v; prog.ratingN=0; prog.rd=RD_START; prog.rHist=[]; prog.calibN=0; if(prog.deck){ prog.deckUsed=(prog.deckUsed||[]).concat(prog.deck.ids); prog.deck=null; } saveSettings(); saveProg(); $('levelBox').classList.add('hidden'); levelStart(true); }
+function levelSet(v){ rLogPush(v,1); settings.level=v; prog.rating=v; prog.ratingN=0; prog.rd=RD_START; prog.rHist=[]; prog.calibN=0; if(prog.deck){ prog.deckUsed=(prog.deckUsed||[]).concat(prog.deck.ids); prog.deck=null; } saveSettings(); saveProg(); $('levelBox').classList.add('hidden'); levelStart(true); }
 function levelStart(fresh){ mtPileLoad(); setMsg('Loading puzzles …',''); loadMaster(); loadBands().then(()=>{ wpReady=true; renderSets(); updateStats(); renderHud(); levelInfo(0);
     if(!puzzles.some(p=>p.src==='band')){ setMsg('The puzzles could not be loaded','Check your connection and reload the page.'); return; }
     if(fresh){ prog.resume=null; load(pick()); } else if(!cur) resumeOrPick(); }); }
@@ -1455,9 +1470,53 @@ function updateStats(){
   const fl=filtered(); const seen=fl.filter(p=>prog.cards[p.id]&&prog.cards[p.id].seen).length; $('bar').style.width=(fl.length?100*seen/fl.length:0)+'%';
 }
 
+
+// ---------- Ratingverlauf (Statistik-Tab): prog.rLog = [[Zeit, Rating, Neustart?], …] ----------
+let rView='p';
+function rLogGet(){ if(!prog.rLog){ prog.rLog=(prog.rHist||[]).map(r=>[0,r]); } return prog.rLog; }
+function rLogPush(r, reset){ const L=rLogGet(); L.push(reset?[now(),Math.round(r),1]:[now(),Math.round(r)]); if(L.length>4000) L.splice(0,L.length-4000); }
+function rSeries(){ const L=rLogGet();
+  if(rView==='p') return L.map((e,i)=>({x:i, r:e[1], t:e[0], reset:!!e[2], lab:tr('Puzzle ','Puzzle ')+(i+1)}));
+  const by=new Map(); for(const e of L){ if(!e[0]) continue; const d=new Date(e[0]); const k=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); const o=by.get(k)||{n:0}; o.r=e[1]; o.n++; o.t=e[0]; if(e[2]) o.reset=true; by.set(k,o); }
+  return [...by.entries()].map(([k,o],i)=>({x:i, r:o.r, t:o.t, reset:!!o.reset, n:o.n, lab:new Date(o.t).toLocaleDateString(LG==='en'?'en-GB':'de-DE',{day:'numeric',month:'short'})})); }
+function renderRating(){ const box=$('rChart'); if(!box) return;
+  $('rTitle').textContent=tr('Ratingverlauf','Rating history');
+  const vb=$('rView').querySelectorAll('button'); vb[0].textContent=tr('Pro Puzzle','Per puzzle'); vb[1].textContent=tr('Pro Tag','Per day');
+  vb.forEach(b=>{ b.classList.toggle('on',b.dataset.v===rView); b.onclick=()=>{ rView=b.dataset.v; renderRating(); }; });
+  if(!LEVELS){ $('ratingPanel').classList.add('hidden'); return; }
+  const S=rSeries(), L=rLogGet(), sign=v=>(v>0?'+':v<0?'−':'±')+Math.abs(v);
+  if(L.length){ const cur=plRating(); let si=0; for(let i=L.length-1;i>=0;i--) if(L[i][2]){ si=i; break; }
+    const start=L[si][1], peak=Math.max(...L.slice(si).map(e=>e[1])), wk=L.filter(e=>e[0]&&e[0]<now()-7*864e5).pop();
+    $('rSum').innerHTML=tr('Jetzt','Now')+' <b>'+cur+'</b> · '+tr('Start','Start')+' '+start+' ('+sign(cur-start)+') · '+tr('Höchstwert','Peak')+' '+peak+(wk?' · '+tr('7 Tage','7 days')+' '+sign(cur-wk[1]):'');
+  } else $('rSum').textContent='';
+  if(S.length<2){ box.innerHTML=''; $('rNote').textContent= rView==='d'&&L.length>=2 ? tr('Die Tagesansicht füllt sich ab deinem zweiten Trainingstag.','The day view fills in from your second training day.') : tr('Dein Rating ändert sich nach jedem gewerteten Puzzle. Nach den ersten Puzzles erscheint hier deine Kurve.','Your rating changes after every rated puzzle. Your curve appears here after the first few puzzles.'); return; }
+  $('rNote').textContent=rView==='p'?tr('Jeder Punkt ist ein gewertetes Puzzle (nur der erste Versuch zählt). Eine gestrichelte Linie markiert eine neu gewählte Startstufe.','Each point is a rated puzzle (only the first attempt counts). A dashed line marks a newly chosen starting level.'):tr('Rating am Ende jedes Trainingstags.','Rating at the end of each training day.');
+  const W=Math.max(280,Math.round(box.clientWidth||640)), H=W<520?190:230, pl=40, pr=10, pt=14, pb=24, rs=S.map(s=>s.r);
+  let lo=Math.min(...rs), hi=Math.max(...rs); const pad=Math.max(20,(hi-lo)*.12); lo-=pad; hi+=pad;
+  const step=[25,50,100,200,250,500].find(s=>(hi-lo)/s<=5)||500; const t0=Math.ceil(lo/step)*step;
+  const X=i=>pl+(W-pl-pr)*(S.length===1?0:i/(S.length-1)), Y=r=>pt+(H-pt-pb)*(1-(r-lo)/(hi-lo));
+  let g=''; for(let v=t0; v<=hi; v+=step) g+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+Y(v).toFixed(1)+'" y2="'+Y(v).toFixed(1)+'" stroke="#3a3f45" stroke-width="1"/><text x="'+(pl-6)+'" y="'+(Y(v)+4).toFixed(1)+'" fill="#9a9890" font-size="11" text-anchor="end">'+v+'</text>';
+  const xt=[0, Math.round((S.length-1)/2), S.length-1].filter((v,i,a)=>a.indexOf(v)===i);
+  for(const i of xt) g+='<text x="'+X(i).toFixed(1)+'" y="'+(H-6)+'" fill="#9a9890" font-size="11" text-anchor="'+(i===0?'start':i===S.length-1?'end':'middle')+'">'+(rView==='p'?(i+1):S[i].lab)+'</text>';
+  for(const s of S) if(s.reset&&s.x>0) g+='<line x1="'+X(s.x).toFixed(1)+'" x2="'+X(s.x).toFixed(1)+'" y1="'+pt+'" y2="'+(H-pb)+'" stroke="#9a9890" stroke-dasharray="3 4" stroke-width="1"/>';
+  const pts=S.map(s=>X(s.x).toFixed(1)+','+Y(s.r).toFixed(1));
+  const area='M'+pl+','+(H-pb)+' L'+pts.join(' L')+' L'+X(S.length-1).toFixed(1)+','+(H-pb)+' Z';
+  const last=S[S.length-1];
+  box.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+tr('Ratingverlauf','Rating history')+'"><defs><linearGradient id="rgFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d8a24a" stop-opacity=".28"/><stop offset="1" stop-color="#d8a24a" stop-opacity="0"/></linearGradient></defs>'+g
+    +'<path d="'+area+'" fill="url(#rgFill)"/><polyline points="'+pts.join(' ')+'" fill="none" stroke="#d8a24a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'
+    +'<circle cx="'+X(last.x).toFixed(1)+'" cy="'+Y(last.r).toFixed(1)+'" r="4" fill="#d8a24a"/>'
+    +'<line id="rHov" y1="'+pt+'" y2="'+(H-pb)+'" stroke="#e8e6e1" stroke-opacity=".35" stroke-width="1" visibility="hidden"/><circle id="rDot" r="5" fill="#d8a24a" stroke="#1f2226" stroke-width="2" visibility="hidden"/></svg><div class="tip hidden" id="rTip"></div>';
+  const svg=box.querySelector('svg'), tip=$('rTip'), hov=$('rHov'), dot=$('rDot');
+  const show=ev=>{ const bb=svg.getBoundingClientRect(); const fx=(ev.clientX-bb.left)/bb.width*W; const i=Math.max(0,Math.min(S.length-1,Math.round((fx-pl)/(W-pl-pr)*(S.length-1)))); const s=S[i], cx=X(i), cy=Y(s.r);
+    hov.setAttribute('x1',cx); hov.setAttribute('x2',cx); hov.setAttribute('visibility','visible'); dot.setAttribute('cx',cx); dot.setAttribute('cy',cy); dot.setAttribute('visibility','visible');
+    const prev=i>0?S[i-1].r:null; tip.innerHTML='<b>'+s.r+'</b>'+(prev!==null&&!s.reset?' ('+sign(s.r-prev)+')':'')+' · '+s.lab+(s.n?' · '+s.n+' '+tr('Puzzles','puzzles'):''); tip.classList.remove('hidden');
+    tip.style.left=Math.max(50,Math.min(bb.width-50,cx/W*bb.width))+'px'; tip.style.top=Math.max(-28,cy/H*bb.height-34)+'px'; };
+  const hide=()=>{ tip.classList.add('hidden'); hov.setAttribute('visibility','hidden'); dot.setAttribute('visibility','hidden'); };
+  svg.addEventListener('pointermove',show); svg.addEventListener('pointerdown',show); svg.addEventListener('pointerleave',hide); }
+
 // ---------- stats tab ----------
 function renderStats(){
-  renderAvoid();
+  renderAvoid(); renderRating();
   const fl=filtered(); const cs=fl.map(p=>prog.cards[p.id]).filter(Boolean);
   $('tTotal').textContent=fl.length; $('tSeen').textContent=cs.filter(c=>c.seen).length; $('tMature').textContent=cs.filter(c=>c.iv>=21).length;
   const ok=cs.reduce((a,c)=>a+c.ok,0), n=cs.reduce((a,c)=>a+c.seen,0); $('tAcc').textContent=(n?Math.round(100*ok/n):0)+'%';
