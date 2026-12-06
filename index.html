@@ -982,7 +982,7 @@ function deckCheck(){ if(!LEVELS||!prog.deck||deckLeft()>0) return; const d=prog
   let msg='Stack '+d.n+' cleared! '+ev.length+' attempts'+(lc.size?', '+lc.size+' stubborn puzzles moved to the Blunder Pile':'')+'. A short recalibration, then your next stack.';
   if(mini&&mini.exam) msg+=' First the final exam: '+mini.ids.length+' puzzles from this stack.'; toast(msg); setMsg('Stack cleared',msg); fireworks(6,8); stackQuote('done'); }
 function deckHud(){ if(!LEVELS) return ''; if(prog.deck){ const {st}=artsState(); const live=prog.deck.ids.filter(id=>st[id]&&!st[id].ret).length;
-    return 'Stack '+prog.deck.n+': '+deckLeft()+' of '+prog.deck.ids.length+' left · '+(live>=DECK_WIP?'new puzzles paused until some fade · ':''); }
+    return 'Stack '+prog.deck.n+': '+deckLeft()+' of '+prog.deck.ids.length+' left · '+(live>=DECK_WIP?'repeats come before new puzzles · ':''); }
   return 'Calibrating: '+plRating()+' ± '+ciHalf()+' · '+Math.min(prog.calibN||0,CAL_MIN)+'/'+CAL_MIN+' · '; }
 // ---------- Überspringen im Adaptiv-Modus: erlaubt, aber es zählt als Fehlversuch und wird als Ausweichen sichtbar ----------
 let shownT=0;
