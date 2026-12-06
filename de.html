@@ -867,6 +867,13 @@ function artsPick(){ revDay(); blitzCheck(); if(!mini&&prog.blitzDue&&mgCool()) 
   const fresh=list.filter(p=>!st[p.id]); const live=list.filter(p=>st[p.id]&&!st[p.id].ret);
   let best=-Infinity, top=[]; for(const p of live){ const v=artsPrio(st[p.id],n); if(v>best+1e-9){ best=v; top=[p]; } else if(Math.abs(v-best)<=1e-9) top.push(p); }
   const why=p=>{ const s=st[p.id]; return 'Adaptiv · Wiederholung – zuletzt '+(!s.ok?'falsch':s.hint?'mit Tipp':s.rho<=1?'schnell':'langsam')+', vor '+(n-s.last)+' Puzzles'; };
+  // Reihenfolge nach Tagesnutzen (nur im Stapel): 1. fällige Fehler-Wiederholungen, 2. was heute verblassen kann, 3. was sich heute für morgen vorbereiten lässt, danach wie bisher (übrige Wiederholungen, Neues)
+  if(prog.deck){ const td=today(), seenTd=new Set(), ev=prog.events||[]; for(let i=ev.length-1;i>=0&&ev[i].d===td;i--) if(ev[i].mode==='arts') seenTd.add(ev[i].id);
+    const pr=p=>artsPrio(st[p.id],n), bestOf=a=>{ let b=-Infinity, t=[]; for(const p of a){ const v=pr(p); if(v>b+1e-9){ b=v; t=[p]; } else if(Math.abs(v-b)<=1e-9) t.push(p); } return rnd(notCur(t)); };
+    const errDue=live.filter(p=>{ const s=st[p.id]; return (!s.ok||s.hint)&&pr(p)>=ARTS.NEW; }); if(errDue.length){ const p=bestOf(errDue); queueKind=why(p); return p; }
+    const elig=p=>{ const s=st[p.id], v=pr(p); return s.day!==td && v>=0 && (!seenTd.has(p.id)||v>=ARTS.NEW); };   // heute schon versucht: erst wieder, wenn es ohnehin fällig ist
+    const fd=live.filter(p=>st[p.id].streak>=ARTS.RET-1&&elig(p)); if(fd.length){ const p=bestOf(fd); queueKind=tr('Stapel · kann heute verblassen (noch ','Stack · can fade today (')+fd.length+tr(')',' left)'); return p; }
+    const pp=live.filter(p=>st[p.id].streak===ARTS.RET-2&&elig(p)); if(pp.length){ const p=bestOf(pp); queueKind=tr('Stapel · Vorarbeit für morgen (noch ','Stack · groundwork for tomorrow (')+pp.length+tr(')',' left)'); return p; } }
   if(top.length && best>=ARTS.NEW){ const p=rnd(notCur(top)); queueKind=why(p); return p; }
   if(fresh.length && LEVELS && !(prog.deck && live.length>=DECK_WIP)){ const R=plRating(); let win=fresh.filter(p=>p.rating>=R-300&&p.rating<=R-100); if(!win.length) win=fresh.slice().sort((a,b)=>Math.abs(a.rating-(R-200))-Math.abs(b.rating-(R-200))).slice(0,40); const dv=win.filter(p=>(p.theme||'')!==lastTheme); queueKind=prog.deck?'Stapel '+prog.deck.n+' · neues Puzzle':'Einstufung · neues Puzzle auf deiner Stufe'; return rnd(notCur(dv.length?dv:win)); }
   if(fresh.length){ const diff=fresh.filter(p=>(p.theme||'')!==lastTheme); queueKind='Adaptiv · neu ('+fresh.length+' von '+list.length+' noch ungesehen)'; return rnd(notCur(diff.length?diff:fresh)); }
