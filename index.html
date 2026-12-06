@@ -51,6 +51,10 @@ body{overflow-x:hidden}
 .mtbanner b{display:block;font:800 clamp(26px,8vw,40px)/1.05 system-ui,sans-serif;letter-spacing:.14em;color:#ffe9a8;text-shadow:0 0 10px #ffb84d,0 0 24px #ff3fd0}
 .mtbanner small{display:block;margin-top:6px;font:500 13px/1.3 system-ui,sans-serif;color:#cfefff;letter-spacing:.02em}
 .mtbanner.show{animation:mtShow 2.6s ease both}
+.pausecover{position:absolute;inset:0;z-index:30;display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#0b0d16;border-radius:6px;cursor:pointer;color:#cfefff;text-align:center}
+.pausecover.on{display:flex}
+.pausecover b{font:800 clamp(24px,7vw,36px)/1.1 system-ui,sans-serif;letter-spacing:.14em}
+.pausecover small{font:500 14px/1.3 system-ui,sans-serif;opacity:.8}
 .mtbanner.fdbanner{top:30%;border-color:#2bd6a0;box-shadow:0 0 28px rgba(43,214,160,.55),0 0 60px rgba(143,125,255,.35)}
 .mtbanner.fdbanner .fdp{display:block;font:800 clamp(30px,10vw,48px)/1 system-ui,sans-serif;font-style:normal;color:#2bd6a0;text-shadow:0 0 12px #2bd6a0;margin-bottom:4px}
 .mtbanner.fdbanner .fds{font-weight:700;color:#c9ffec;font-size:15px}
@@ -211,6 +215,7 @@ button.b{transition:transform .1s,background .2s}button.b:active{transform:scale
       <div class="board" id="board"></div>
       <div class="mtbanner" id="mtBanner" aria-live="polite"><b>MASTER TIME</b><small>A puzzle from a game between titled players</small></div>
       <div class="mtbanner fdbanner" id="fdBanner" aria-live="polite"><i class="fdp">+1</i><b>PUZZLE FADES</b><small>Mastered. It leaves your stack.</small><small class="fds">All-time score: <span id="fdCount">0</span></small></div>
+      <div class="pausecover" id="pauseCover"><b>PAUSED</b><small>Tap to resume</small></div>
       <div id="promo" class="promo hidden"></div>
       <canvas id="fx"></canvas>
       <div class="combo" id="combo"></div><div class="pts" id="pts"></div>
@@ -244,6 +249,7 @@ button.b{transition:transform .1s,background .2s}button.b:active{transform:scale
         <button class="b" id="btnSpr" title="Mark as Brain Breaker (especially hard for you)">💣 +</button>
         <button class="b" id="btnWow" title="Mark as Mind-Blowing (especially beautiful or surprising)">🤯 +</button>
         <button class="b" id="btnAsk" title="After solving: copy the position and solution to ask an AI for an explanation">🤖 Ask AI</button>
+        <button class="b" id="btnPause" title="Pause the clock and hide the board">⏸ Pause</button>
         <button class="b p" id="btnNext">Next →</button>
       </div>
       <div class="grade hidden" id="gradeRow">
@@ -844,8 +850,8 @@ function blitzStart(){ const {st}=artsState(); const ids=puzzles.filter(p=>st[p.
   prog.blitzDue=false; if(ids.length<3){ saveProg(); return false; }
   mini={key:'x:blitz', label:'Blitz round', icon:'⚡', ids, i:0, res:[]}; mgUI(); const msg='⚡ '+prog.fades+' puzzles faded – blitz round: '+mini.ids.length+' faded puzzles against the clock. Does it still hold?'; $('mgInfo').textContent=msg; toast(msg); saveProg();
   clearInterval(blitzIv); blitzIv=setInterval(blitzTick,200); return true; }
-function blitzTick(){ if(!mini||mini.key!=='x:blitz'){ clearInterval(blitzIv); blitzIv=null; return; } if(!cur||solved||cur.id!==mini.ids[mini.i]) return;
-  const left=artsTarget(cur)-(now()-shownT-waitT)/1000; $('mgNow').textContent=mini.icon+' '+mini.label+' '+(mini.i+1)+'/'+mini.ids.length+' in progress · '+(left>0?Math.ceil(left)+' s':'time is up'); }
+function blitzTick(){ if(!mini||mini.key!=='x:blitz'){ clearInterval(blitzIv); blitzIv=null; return; } if(!cur||solved||pauseT||cur.id!==mini.ids[mini.i]) return;
+  const left=artsTarget(cur)-(now()-(startT||shownT)-waitT)/1000; $('mgNow').textContent=mini.icon+' '+mini.label+' '+(mini.i+1)+'/'+mini.ids.length+' in progress · '+(left>0?Math.ceil(left)+' s':'time is up'); }
 // Meilenstein statt exakter Zahl: greift auch, wenn die Zehnerschwelle auf einem anderen Stand der Seite überschritten wurde. Wer beim ersten Aufruf schon ≥ BLITZ_EVERY hat, bekommt gleich eine Runde.
 function blitzCheck(){ const m=Math.floor(fadeTotal()/BLITZ_EVERY); if(typeof prog.blitzAt!=='number') prog.blitzAt=Math.max(0,m-1); if(m>prog.blitzAt){ prog.blitzAt=m; prog.blitzDue=true; } }
 function artsPick(){ revDay(); blitzCheck(); if(!mini&&prog.blitzDue) blitzStart(); { const mp=mtPick(); if(mp) return mp; }
@@ -918,6 +924,10 @@ function mtPick(){ if(!LEVELS||!prog.mtDue||mini) return null; const T=plRating(
   if(!win.length) win=pool.slice().sort((a,b)=>Math.abs(a.rating-T)-Math.abs(b.rating-T)).slice(0,20).filter(p=>Math.abs(p.rating-T)<=200);
   if(!win.length){ loadMaster(); return null; }   // noch nicht geladen: normales Puzzle, Master Time kommt beim nächsten Mal
   const p=win[Math.floor(Math.random()*win.length)]; prog.mtDue=false; prog.mtCount=0; saveProg(); queueKind='Master Time · from a game between titled players'; return p; }
+// ---------- Pause: hält die Denkzeit an und verdeckt das Brett, damit in der Pause nicht weitergerechnet wird ----------
+let pauseT=0;
+function pauseEnd(){ if(!pauseT) return; const dt=now()-pauseT; pauseT=0; if(startT) startT+=dt; shownT+=dt; $('pauseCover').classList.remove('on'); $('btnPause').textContent='⏸ Pause'; }
+function pauseToggle(){ if(pauseT){ pauseEnd(); return; } if(!cur||solved){ toast('Nothing to pause – the clock only runs while you solve a puzzle.'); return; } pauseT=now(); $('pauseCover').classList.add('on'); $('btnPause').textContent='▶ Resume'; }
 function fadeTotal(){ if(typeof prog.fades!=='number'){ const st=artsState().st; prog.fades=Object.keys(st).filter(k=>st[k].ret).length; } return prog.fades; }
 function fadeBanner(){ const el=$('fdBanner'); if(!el) return; const c=$('fdCount'); if(c) c.textContent=fadeTotal(); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
 function mtBanner(){ const el=$('mtBanner'); if(!el) return; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
@@ -1244,7 +1254,7 @@ function resumeOrPick(){
   load(pick());
 }
 function load(p){
-  ++loadTok; shownT=now(); waitT=0; wrongTried=[]; $('askBox').classList.add('hidden'); $('btnAsk').disabled=true; cur=p; if(p&&p.src==='master'&&$('mode').value==='arts') setTimeout(mtBanner,60); $('replay').classList.add('hidden'); if(!p){ setMsg($('mode').value==='mt'?(mtEvents().length?tr('Master Time wird geladen …','Loading Master Time …'):tr('Noch keine Master-Time-Stellungen','No Master Time positions yet')):$('mode').value==='wow'?'No Mind-Blowing puzzles yet':$('mode').value==='arts'?(artsList().length?'Everything automated 🎉':'No tactics puzzles in the filter'):$('mode').value==='sprenger'?'No Brain Breakers yet':$('mode').value==='misses'?(missList().length?'Blunder Pile done for today ✓':'Blunder Pile empty 🎉'):$('mode').value==='arcade'?((settings.arcadeOrder||'random')==='seq'?'Sequential set complete 🎉':'No tactics puzzles in the filter'):$('mode').value==='wood'?'Daily block done':$('mode').value==='study'?'Keine kommentierten Linien im Filter':'Nothing due 🎉', $('mode').value==='mt'?tr('Im Adaptiv-Modus ist jedes 25. Puzzle eine Stellung aus einer Meisterpartie. Jede, die dir begegnet, landet hier zum Nachspielen.','In Adaptive, every 25th puzzle is a position from a game between titled players. Each one you meet lands here to replay.'):$('mode').value==='wow'?'Mark a puzzle that delights you with 🤯 + in any mode.':$('mode').value==='sprenger'?'Mark a hard puzzle with 💣 + in any mode.':$('mode').value==='misses'?(missList().length?'All open puzzles already solved cleanly today – they return tomorrow.':'All mistakes ironed out – switch to another mode.'):$('mode').value==='arcade'?((settings.arcadeOrder||'random')==='seq'?'Reset the position with ↺ or change the filter.':'Set the filter to "all" in the Puzzles tab.'):$('mode').value==='wood'?'More tomorrow – or raise the daily goal in Settings (0 = unlimited).':'Raise "New puzzles per day", switch mode or import puzzles.'); pos=parseFEN('8/8/8/8/8/8/8/8 w - - 0 1'); locked=true; sel=null; lastMove=null; hintSq=null; marks={}; render(); $('gradeRow').classList.add('hidden'); updateStats(); return; }
+  pauseEnd(); ++loadTok; shownT=now(); waitT=0; wrongTried=[]; $('askBox').classList.add('hidden'); $('btnAsk').disabled=true; cur=p; if(p&&p.src==='master'&&$('mode').value==='arts') setTimeout(mtBanner,60); $('replay').classList.add('hidden'); if(!p){ setMsg($('mode').value==='mt'?(mtEvents().length?tr('Master Time wird geladen …','Loading Master Time …'):tr('Noch keine Master-Time-Stellungen','No Master Time positions yet')):$('mode').value==='wow'?'No Mind-Blowing puzzles yet':$('mode').value==='arts'?(artsList().length?'Everything automated 🎉':'No tactics puzzles in the filter'):$('mode').value==='sprenger'?'No Brain Breakers yet':$('mode').value==='misses'?(missList().length?'Blunder Pile done for today ✓':'Blunder Pile empty 🎉'):$('mode').value==='arcade'?((settings.arcadeOrder||'random')==='seq'?'Sequential set complete 🎉':'No tactics puzzles in the filter'):$('mode').value==='wood'?'Daily block done':$('mode').value==='study'?'Keine kommentierten Linien im Filter':'Nothing due 🎉', $('mode').value==='mt'?tr('Im Adaptiv-Modus ist jedes 25. Puzzle eine Stellung aus einer Meisterpartie. Jede, die dir begegnet, landet hier zum Nachspielen.','In Adaptive, every 25th puzzle is a position from a game between titled players. Each one you meet lands here to replay.'):$('mode').value==='wow'?'Mark a puzzle that delights you with 🤯 + in any mode.':$('mode').value==='sprenger'?'Mark a hard puzzle with 💣 + in any mode.':$('mode').value==='misses'?(missList().length?'All open puzzles already solved cleanly today – they return tomorrow.':'All mistakes ironed out – switch to another mode.'):$('mode').value==='arcade'?((settings.arcadeOrder||'random')==='seq'?'Reset the position with ↺ or change the filter.':'Set the filter to "all" in the Puzzles tab.'):$('mode').value==='wood'?'More tomorrow – or raise the daily goal in Settings (0 = unlimited).':'Raise "New puzzles per day", switch mode or import puzzles.'); pos=parseFEN('8/8/8/8/8/8/8/8 w - - 0 1'); locked=true; sel=null; lastMove=null; hintSq=null; marks={}; render(); $('gradeRow').classList.add('hidden'); updateStats(); return; }
   pos=parseFEN(p.fen); line=p.moves.slice(); ply=0; usedHint=false; hadError=false; solved=false; sel=null; lastMove=null; hintSq=null; marks={}; errAtPly=null; calib=null;
   $('gradeRow').classList.add('hidden'); $('msg').className='msg';
   const premove = !!p.premove; firstUserPly=premove?1:0; lastTheme=p.theme||''; lastSide=premove?(pos.turn==='w'?'b':'w'):pos.turn; showCalib();
@@ -1379,7 +1389,7 @@ $('btnNext').onclick=()=>{ skipRecord(); if($('mode').value==='learn'&&cur&&!sol
 document.querySelectorAll('#gradeRow button').forEach(b=>b.onclick=()=>{ const g={1:1,3:2,4:3,5:4}[+b.dataset.q]; const {err}=autoGrade((now()-startT)/1000); review(cur.id,g,(now()-startT)/1000,{err,cal:calib}); $('gradeRow').classList.add('hidden'); if(g>=2) session.ok++; updateStats(); load(pick()); });
 $('mode').onchange=()=>{ settings.mode=$('mode').value; saveSettings(); study={phase:null}; modeNote(); renderHud(); resumeOrPick(); };
 $('aEnd').onclick=endArcadeRun;
-$('csvBtn').onclick=csvExport;
+$('csvBtn').onclick=csvExport; $('btnPause').onclick=pauseToggle; $('pauseCover').onclick=pauseEnd;
 // ---------- „KI fragen“: aktuelles Puzzle (Stellung, Lösung, eigener Versuch) als fertige Frage kopieren ----------
 function toFEN(p, half, full){ let s=''; for(let r=0;r<8;r++){ let e=0; for(let f=0;f<8;f++){ const c=p.b[r*8+f]; if(c){ if(e){ s+=e; e=0; } s+=c; } else e++; } if(e) s+=e; if(r<7) s+='/'; }
   const at=q=>p.b[sqIdx(q)]; let c=''; for(const ch of (p.cast||'')){ if((ch==='K'&&at('e1')==='K'&&at('h1')==='R')||(ch==='Q'&&at('e1')==='K'&&at('a1')==='R')||(ch==='k'&&at('e8')==='k'&&at('h8')==='r')||(ch==='q'&&at('e8')==='k'&&at('a8')==='r')) c+=ch; }   // Rochaderechte nur, wenn König und Turm noch auf ihren Feldern stehen
@@ -1736,7 +1746,7 @@ let wpReady = !LEVELS && puzzles.some(p=>p.set==='WP Set1');
 let cloudWait = !!(window.claude&&window.claude.use);   // erst ziehen, wenn der Cloud-Stand da ist – sonst startet ein Gerät ohne lokalen Speicher scheinbar bei null
 function cloudDone(){ if(!cloudWait) return; cloudWait=false; if(wpReady && !cur) resumeOrPick(); }
 if(wpReady && !cloudWait) resumeOrPick(); else { pos=parseFEN('8/8/8/8/8/8/8/8 w - - 0 1'); render(); setMsg(wpReady?'Loading progress …':'Loading puzzles …',''); if(!LEVELS) setTimeout(()=>{ if(!wpReady){ wpReady=true; if(!cur && !cloudWait) resumeOrPick(); } }, 6000); setTimeout(cloudDone, 5000); }
-document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden'){ hidT=now(); } else if(hidT){ if(cur&&!solved&&startT) startT+=now()-hidT; hidT=0; } });   // Uhr läuft nicht weiter, während die App im Hintergrund ist
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden'){ hidT=now(); } else if(hidT){ if(cur&&!solved&&startT&&!pauseT) startT+=now()-hidT; hidT=0; } });   // Uhr läuft nicht weiter, während die App im Hintergrund ist
 cloudInit().then(cloudDone,cloudDone); $('cloudSyncBtn').onclick=()=>{ if(CLOUD.state==='on'){ CLOUD.hashes={}; cloudPush(); toast('Synchronisiere …'); } else { cloudInit(); } };
 window.addEventListener('pagehide',()=>{ if(CLOUD.state==='on'){ clearTimeout(CLOUD.timer); cloudPush(); } });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden' && CLOUD.state==='on'){ clearTimeout(CLOUD.timer); cloudPush(); } });
