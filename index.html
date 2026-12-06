@@ -51,6 +51,10 @@ body{overflow-x:hidden}
 .mtbanner b{display:block;font:800 clamp(26px,8vw,40px)/1.05 system-ui,sans-serif;letter-spacing:.14em;color:#ffe9a8;text-shadow:0 0 10px #ffb84d,0 0 24px #ff3fd0}
 .mtbanner small{display:block;margin-top:6px;font:500 13px/1.3 system-ui,sans-serif;color:#cfefff;letter-spacing:.02em}
 .mtbanner.show{animation:mtShow 2.6s ease both}
+.mtbanner.fdbanner{top:30%;border-color:#2bd6a0;box-shadow:0 0 28px rgba(43,214,160,.55),0 0 60px rgba(143,125,255,.35)}
+.mtbanner.fdbanner .fdp{display:block;font:800 clamp(30px,10vw,48px)/1 system-ui,sans-serif;font-style:normal;color:#2bd6a0;text-shadow:0 0 12px #2bd6a0;margin-bottom:4px}
+.mtbanner.fdbanner .fds{font-weight:700;color:#c9ffec;font-size:15px}
+.mtbanner.fdbanner b{font-size:clamp(22px,6.5vw,34px);color:#c9ffec;text-shadow:0 0 10px #2bd6a0,0 0 24px #8f7dff}
 @keyframes mtShow{0%{opacity:0;transform:translate(-50%,-50%) scale(.7)}14%{opacity:1;transform:translate(-50%,-50%) scale(1.04)}22%{transform:translate(-50%,-50%) scale(1)}78%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%) scale(1)}}
 @media (prefers-reduced-motion:reduce){.mtbanner.show{animation-duration:2.6s;animation-name:mtFade}@keyframes mtFade{0%,100%{opacity:0}10%,80%{opacity:1}}}
 .board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);aspect-ratio:1/1;width:100%;border-radius:6px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.45)}
@@ -206,6 +210,7 @@ button.b{transition:transform .1s,background .2s}button.b:active{transform:scale
     <div class="boardwrap">
       <div class="board" id="board"></div>
       <div class="mtbanner" id="mtBanner" aria-live="polite"><b>MASTER TIME</b><small>A puzzle from a game between titled players</small></div>
+      <div class="mtbanner fdbanner" id="fdBanner" aria-live="polite"><i class="fdp">+1</i><b>PUZZLE FADES</b><small>Mastered. It leaves your stack.</small><small class="fds">All-time score: <span id="fdCount">0</span></small></div>
       <div id="promo" class="promo hidden"></div>
       <canvas id="fx"></canvas>
       <div class="combo" id="combo"></div><div class="pts" id="pts"></div>
@@ -883,6 +888,8 @@ function mtPick(){ if(!LEVELS||!prog.mtDue||mini) return null; const T=plRating(
   if(!win.length) win=pool.slice().sort((a,b)=>Math.abs(a.rating-T)-Math.abs(b.rating-T)).slice(0,20).filter(p=>Math.abs(p.rating-T)<=200);
   if(!win.length){ loadMaster(); return null; }   // noch nicht geladen: normales Puzzle, Master Time kommt beim nächsten Mal
   const p=win[Math.floor(Math.random()*win.length)]; prog.mtDue=false; prog.mtCount=0; saveProg(); queueKind='Master Time · from a game between titled players'; return p; }
+function fadeTotal(){ if(typeof prog.fades!=='number'){ const st=artsState().st; prog.fades=Object.keys(st).filter(k=>st[k].ret).length; } return prog.fades; }
+function fadeBanner(){ const el=$('fdBanner'); if(!el) return; const c=$('fdCount'); if(c) c.textContent=fadeTotal(); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
 function mtBanner(){ const el=$('mtBanner'); if(!el) return; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
 // ---------- Master-Time-Haufen: jede Master-Time-Stellung, die schon einmal kam, zum Nachspielen – mit eigener Statistik ----------
 // Grundlage ist das Ereignis-Log (set 'Master Time'), das in die Cloud gesichert wird; die Stellungen selbst werden bei Bedarf aus data/master-*.json nachgeladen.
@@ -1071,7 +1078,7 @@ function stackRender(){ const box=$('stackBox'); if(!box) return; const on=LEVEL
   const lab={faded:tr('verblasst','faded'),near:tr('fast sicher','almost there'),live:tr('im Umlauf','in rotation'),stuck:tr('hartnäckig','stubborn'),fresh:tr('ungesehen','unseen')};
   let html='<div class="sh" id="sbHead"><b>'+tr('Stapel ','Stack ')+d.n+'</b><span>'+tr('noch ','')+rest+tr(' von ',' of ')+tot+tr('',' left')+' '+chev+'</span></div><div class="sbar">'+seg+'</div>'
     +'<div class="slg">'+['faded','near','live','stuck','fresh'].filter(k=>c[k]).map(k=>'<span style="--c:'+SB_COL[k]+'">'+lab[k]+' '+c[k]+'</span>').join('')+'</div>'
-    +'<div class="skpi"><div><small>'+tr('Heute','Today')+'</small><b>'+fadedToday+tr(' verblasst',' faded')+' · Rating '+sign(dayR).replace('-','−')+'</b></div><div><small>'+tr('Fällig jetzt','Due now')+'</small><b>'+due+tr(' Puzzles',' puzzles')+'</b></div></div>';
+    +'<div class="skpi"><div><small>'+tr('Heute','Today')+'</small><b>'+fadedToday+tr(' verblasst',' faded')+' · Rating '+sign(dayR).replace('-','−')+'</b></div><div><small>'+tr('Fällig jetzt','Due now')+'</small><b>'+due+tr(' Puzzles',' puzzles')+'</b></div><div style="grid-column:1/-1"><small>'+tr('Gesamtpunktzahl','All-time score')+'</small><b>'+fadeTotal()+tr(' verblasst',' faded')+'</b></div></div>';
   if(open){ const f=deckFirsts(), last=f.slice(-DA_MIN), isClean=e=>e.ok&&!e.hint&&!e.reveal&&!e.skip&&(e.rho==null||e.rho<=1), isOk=e=>e.ok&&!e.reveal&&!e.skip;
     const clean=last.filter(isClean).length, okS=f.slice(-12).filter(isOk).length;
     let fit, fitPct, fitCol;
@@ -1171,7 +1178,7 @@ function sideOf(p){ const t=p.fen.split(' ')[1]; return p.premove?(t==='w'?'b':'
 function interleave(cands){ if(!cands.length) return null; const score=p=>((p.theme||'')!==lastTheme?2:0)+(sideOf(p)!==lastSide?1:0); return cands.reduce((b,p)=>score(p)>score(b)?p:b, cands[0]); }
 // ---------- Ereignis-Log (jedes gelöste/aufgegebene Puzzle) ----------
 prog.events = prog.events || [];
-function logEvent(o){ if(!cur) return; const m=$('mode').value; prog.events.push({t:now(),d:today(),id:cur.id,mode:m,theme:cur.theme||'',rating:cur.rating||0,set:cur.set||'Starter set',ok:o.ok,hint:o.hint,secs:Math.round(o.secs*10)/10,err:o.err||'',reveal:o.reveal,skip:o.skip?true:undefined,cycle:m==='wood'?prog.wood.cycle:null,run:m==='arcade'?arcadeRun.start:null,cal:calib||''}); if(m==='arts'){ const e=prog.events[prog.events.length-1]; const net=artsNet(cur,o.secs); e.mv=artsMoves(cur); e.net=Math.round(net*10)/10; e.rho=Math.round(100*net/artsTarget(cur))/100; } levelUpdate(o); if(prog.events.length>30000) prog.events.splice(0,prog.events.length-30000); saveProg(); }
+function logEvent(o){ if(!cur) return; const m=$('mode').value; const wasRet=m==='arts'&&!!(artsState().st[cur.id]||{}).ret, fadeTotal0=m==='arts'?fadeTotal():0; prog.events.push({t:now(),d:today(),id:cur.id,mode:m,theme:cur.theme||'',rating:cur.rating||0,set:cur.set||'Starter set',ok:o.ok,hint:o.hint,secs:Math.round(o.secs*10)/10,err:o.err||'',reveal:o.reveal,skip:o.skip?true:undefined,cycle:m==='wood'?prog.wood.cycle:null,run:m==='arcade'?arcadeRun.start:null,cal:calib||''}); if(m==='arts'){ const e=prog.events[prog.events.length-1]; const net=artsNet(cur,o.secs); e.mv=artsMoves(cur); e.net=Math.round(net*10)/10; e.rho=Math.round(100*net/artsTarget(cur))/100; if(!wasRet&&(artsState().st[cur.id]||{}).ret){ prog.fades=fadeTotal0+1; fadeBanner(); } } levelUpdate(o); if(prog.events.length>30000) prog.events.splice(0,prog.events.length-30000); saveProg(); }
 function statsOf(ev){ const n=ev.length, ok=ev.filter(e=>e.ok&&!e.hint).length, times=ev.filter(e=>!e.reveal).map(e=>e.secs); const th={}; for(const e of ev){ th[e.theme]=th[e.theme]||{n:0,ok:0,t:[]}; th[e.theme].n++; if(e.ok&&!e.hint) th[e.theme].ok++; if(!e.reveal) th[e.theme].t.push(e.secs); }
   const errs={first:0,calc:0,hint:0,slow:0}; for(const e of ev) if(e.err) errs[e.err]=(errs[e.err]||0)+1;
   return {n, ok, acc:n?Math.round(100*ok/n):0, med:pct(times,.5), p90:pct(times,.9), fast:times.length?Math.round(100*times.filter(t=>t<=10).length/times.length):0, errs, themes:Object.fromEntries(Object.entries(th).map(([k,v])=>[k,{n:v.n,acc:Math.round(100*v.ok/v.n),med:pct(v.t,.5)}]))}; }
