@@ -1121,7 +1121,7 @@ function stackRender(){ const box=$('stackBox'); if(!box) return; const on=LEVEL
   const lab={faded:tr('verblasst','faded'),near:tr('fast sicher','almost there'),live:tr('im Umlauf','in rotation'),stuck:tr('hartnäckig','stubborn'),fresh:tr('ungesehen','unseen')};
   let html='<div class="sh" id="sbHead"><b>'+tr('Stapel ','Stack ')+d.n+'</b><span>'+tr('noch ','')+rest+tr(' von ',' of ')+tot+tr('',' left')+' '+chev+'</span></div><div class="sbar">'+seg+'</div>'
     +'<div class="slg">'+['faded','near','live','stuck','fresh'].filter(k=>c[k]).map(k=>'<span style="--c:'+SB_COL[k]+'">'+lab[k]+' '+c[k]+'</span>').join('')+'</div>'
-    +'<div class="skpi"><div><small>'+tr('Heute','Today')+'</small><b>'+fadedToday+tr(' verblasst',' faded')+' · Rating '+sign(dayR).replace('-','−')+'</b></div><div><small>'+tr('Fällig jetzt','Due now')+'</small><b>'+due+tr(' Puzzles',' puzzles')+'</b></div><div><small>'+tr('Kann heute noch verblassen','Can still fade today')+'</small><b>'+(f=>f&&f.left?f.left+tr(' Puzzles',' puzzles'):tr('nichts mehr','nothing more'))(fadeLeftToday())+'</b></div><div><small>'+tr('Gesamtpunktzahl','All-time score')+'</small><b>'+fadeTotal()+tr(' verblasst',' faded')+'</b></div></div>';
+    +'<div class="skpi"><div><small>'+tr('Heute','Today')+'</small><b>'+fadedToday+tr(' verblasst',' faded')+' · Rating '+sign(dayR).replace('-','−')+'</b></div><div><small>'+tr('Fällig jetzt','Due now')+'</small><b>'+due+tr(' Puzzles',' puzzles')+'</b></div><div><small>'+tr('Kann heute noch verblassen','Can still fade today')+'</small><b>'+(f=>f&&f.left?f.left+tr(' Puzzles',' puzzles'):tr('nichts mehr','nothing more'))(fadeLeftToday())+'</b></div><div><small>'+tr('Gesamtpunktzahl','All-time score')+'</small><b>'+fadeTotal()+tr(' verblasst',' faded')+'</b></div></div>'+dayDiagHtml();
   if(open){ const f=deckFirsts(), last=f.slice(-DA_MIN), isClean=e=>e.ok&&!e.hint&&!e.reveal&&!e.skip&&(e.rho==null||e.rho<=1), isOk=e=>e.ok&&!e.reveal&&!e.skip;
     const clean=last.filter(isClean).length, okS=f.slice(-12).filter(isOk).length;
     let fit, fitPct, fitCol;
@@ -1581,8 +1581,18 @@ function learnScan(){ const st={}, xp=[], firsts=[], chk=[], clean=[], att={};
     if(cl&&e.rho!=null){ s.rho=e.rho; clean.push({d:e.d,rho:e.rho}); } s.last={d:e.d,secs,cl,th,rating:e.rating||0}; s.n++; }
   for(const x of (prog.xpLog||[])) xp.push({d:x.d,k:x.k,v:x.v||0,th:''});
   return {st,xp,firsts,chk,clean,att}; }
-function fadeLeftToday(){ if(!prog.deck) return null; const {st}=artsState(), lc=deckLeeches(), td=today(); let left=0, hit=0;
-  for(const id of prog.deck.ids){ const s=st[id]; if(!s) continue; if(s.day===td) hit++; if(!s.ret&&!lc.has(id)&&s.streak>=ARTS.RET-1&&s.day!==td) left++; } return {left,hit}; }
+// Tagesdiagnose für den Stapel: was heute noch verblassen kann, was sich heute für morgen vorbereiten lässt, was schon bereit ist und was frühestens übermorgen dran ist
+function fadeLeftToday(){ if(!prog.deck) return null; const {st}=artsState(), lc=deckLeeches(), td=today(); let left=0, hit=0, done=0, prep=0, ready=0, later=0;
+  for(const id of prog.deck.ids){ if(lc.has(id)) continue; const s=st[id]; if(!s){ later++; continue; } if(s.day===td) hit++;
+    if(s.ret){ if(s.day===td) done++; } else if(s.day===td){ if(s.streak>=ARTS.RET-1) ready++; else later++; } else if(s.streak>=ARTS.RET-1) left++; else if(s.streak===ARTS.RET-2) prep++; else later++; }
+  return {left,hit,done,prep,ready,later}; }
+function dayDiagHtml(){ const f=fadeLeftToday(); if(!f) return ''; const r=(a,b,c)=>'<div class="srow"><span>'+a+(c?'<br><small style="opacity:.7">'+c+'</small>':'')+'</span><span><b>'+b+'</b></span></div>';
+  return '<div style="margin-top:10px"><div class="srow" style="border-top:0;padding-bottom:2px"><span><b>'+tr('Heute im Stapel','Today in the stack')+'</b></span><span></span></div>'
+    +r(tr('Heute schon verblasst','Already faded today'),f.done)
+    +r(tr('Kann heute noch verblassen','Can still fade today'),f.left,tr('fehlt nur noch ein sauberer Tag','only one clean day missing'))
+    +r(tr('Heute für morgen vorbereitbar','Can be prepared today for tomorrow'),f.prep,tr('heute sauber gelöst, kann es morgen verblassen','solved cleanly today, it can fade tomorrow'))
+    +r(tr('Schon bereit für morgen','Already set for tomorrow'),f.ready)
+    +r(tr('Frühestens übermorgen','The day after tomorrow at the earliest'),f.later,tr('neu, heute begonnen oder nach einem Fehler','new, started today or after a mistake'))+'</div>'; }
 function dayDoneCheck(){ const td=today(); if(prog.dayDone===td) return; const f=fadeLeftToday(); if(!f||f.left>0||!f.hit) return; prog.dayDone=td;
   toast(tr('Für heute kann nichts mehr verblassen: Jedes Puzzle, dem nur noch ein sauberer Tag fehlte, hat ihn heute bekommen. Morgen geht es weiter.','Nothing more can fade today: every puzzle that needed just one more clean day has had it today. More tomorrow.')); }
 function renderLearn(){ const el=$('learnPanel'); if(!el) return; const L=learnScan(), td=today(), d14=dayAdd(-14), d28=dayAdd(-28), d7=dayAdd(-7), d10=dayAdd(-10);
