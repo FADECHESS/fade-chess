@@ -806,7 +806,7 @@ function mgStart(key, queued){ const c=mgCats().find(x=>x.key===key); if(!c) ret
   const w=p=>{ const s=st[p.id]; return (s ? (s.ret?-1:artsTerm(s)) : 3)+Math.random()*0.5; };   // falsch > Tipp > neu > langsam > schnell > automatisiert
   const ids=c.list.filter(p=>!cur||p.id!==cur.id||c.list.length<=1).map(p=>[w(p),p.id]).sort((a,b)=>b[0]-a[0]).slice(0,MG_LEN).map(x=>x[1]); if(!ids.length) return false;
   mini={key, label:c.label, icon:c.icon, ids, i:0, res:[]}; $('mgInfo').textContent=''; mgUI(); if(!queued) load(pick()); return true; }
-function mgStop(msg){ mini=null; mgUI(); if(msg) $('mgInfo').textContent=msg; }
+function mgStop(msg){ if(mini&&mini.key==='x:rev') prog.revAt=(prog.events||[]).length; mini=null; mgUI(); if(msg) $('mgInfo').textContent=msg; }
 const MG_EVERY=15;   // Mini-Game als Ereignis: nach so vielen richtigen Lösungen in Folge; danach beginnt die Serie wieder bei 0
 function mgUI(){ $('mgBar').classList.toggle('hidden', !mini); $('mgNow').textContent=mini?mini.icon+' '+mini.label+' in progress':''; }
 function mgAutoKey(){ const cats=mgCats().filter(c=>c.key.startsWith('t:')); if(!cats.length) return null; const by={}; for(const e of (prog.events||[])) if(e.mode==='arts'&&e.theme){ const s=by[e.theme]||(by[e.theme]={n:0,bad:0}); s.n++; s.bad+=(!e.ok||e.reveal)?1:(e.hint?0.7:(e.rho>1?0.4:0)); }
@@ -819,7 +819,25 @@ function mgFinish(){ const n=mini.res.length; if(!n){ mgStop(''); return; } cons
   if(mini.exam){ const fast=mini.res.filter(r=>r.fast).length, msg='🎓 Final exam stack '+mini.exam+': '+okc+'/'+n+' clean, '+fast+' at target pace'+(ts.length?' · avg thinking time '+avg+' s':'')+(okc===n?' – perfect!':''); const dk=(prog.decks||[]).filter(x=>x.n===mini.exam).pop(); if(dk){ dk.exam={n,ok:okc,fast}; saveProg(); } toast(msg); if(okc===n) fireworks(4,6); mgStop(msg); return; }
   const msg=mini.icon+' '+mini.label+' done: '+okc+'/'+n+' clean'+(ts.length?' · avg think time '+avg+' s':'')+(okc===n&&n>1?' – perfect!':''); toast(msg); if(okc===n&&n>1) fireworks(4, 6); mgStop(msg); }
 function mgRecord(ok, net){ if(!mini||!cur||cur.id!==mini.ids[mini.i]) return; mini.res.push({ok,net,fast:!!ok&&net!=null&&net<=artsTarget(cur)}); mini.i++; if(mini.i>=mini.ids.length) mgFinish(); }
-function artsPick(){ { const mp=mtPick(); if(mp) return mp; }
+// ---------- Revanche: Mini-Game aus Problemfällen. Auslöser: Fehlerserie (3 Fehler in 10 Puzzles), neues hartnäckiges Puzzle, Tagesstart mit offenen Fehlern vom letzten Trainingstag ----------
+const REV_LEN=5, REV_WIN=10, REV_ERR=3, REV_DAYMAX=3, REV_DAY_MIN=5;
+const revBad=e=>e.mode==='arts'&&!e.ok&&!e.skip;
+function revCands(){ const {st}=artsState(), lc=deckLeeches(), w={}; (prog.events||[]).forEach((e,i)=>{ if(revBad(e)) w[e.id]=i; });
+  return Object.keys(w).filter(id=>lc.has(id)||(st[id]&&!st[id].ret)).sort((a,b)=>(lc.has(b)-lc.has(a))||(w[b]-w[a])); }
+function revStart(kind, lastId, pool){ const have=id=>puzzles.some(p=>p.id===id);
+  const ids=(pool||revCands()).filter(id=>id!==lastId&&(!cur||id!==cur.id)&&have(id)).slice(0, lastId?REV_LEN-1:REV_LEN); if(lastId&&have(lastId)) ids.push(lastId); if(ids.length<3) return false;
+  mini={key:'x:rev', label:'Rematch', icon:'⚔️', ids, i:0, res:[]}; mgUI();
+  const msg=kind==='leech'?'⚔️ This puzzle has beaten you '+DECK_LEECH+' times – rematch: it comes back with '+(mini.ids.length-1)+' other problem puzzles.':kind==='day'?'⚔️ Rematch to start the day: '+mini.ids.length+' puzzles you got wrong last time.':'⚔️ Three mistakes in the last ten puzzles – rematch with your '+mini.ids.length+' most recent problem puzzles.'; $('mgInfo').textContent=msg; toast(msg);
+  prog.revAt=(prog.events||[]).length; const d=today(); prog.revN=(prog.revN&&prog.revN.d===d)?{d,n:prog.revN.n+1}:{d,n:1}; return true; }
+function revCheck(){ if(mini||!cur) return; const ev=prog.events||[], e=ev[ev.length-1]; if(!e||!revBad(e)) return;
+  if(prog.deck&&prog.deck.ids.includes(cur.id)&&ev.slice(prog.deck.ev0||0).filter(x=>x.id===cur.id&&revBad(x)).length===DECK_LEECH){ if(revStart('leech',cur.id)) return; }
+  if(prog.revN&&prog.revN.d===today()&&prog.revN.n>=REV_DAYMAX) return; if((prog.revAt||0)>ev.length) prog.revAt=0;
+  if(ev.slice(prog.revAt||0).filter(x=>x.mode==='arts').slice(-REV_WIN).filter(revBad).length>=REV_ERR) revStart('series'); }
+function revDay(){ const td=today(); if(mini||prog.revDay===td) return; const ev=(prog.events||[]).filter(e=>e.mode==='arts'); let d0=''; for(let i=ev.length-1;i>=0;i--) if(ev[i].d<td){ d0=ev[i].d; break; }
+  const {st}=artsState(), seen=new Set(), ids=[]; if(d0) for(let i=ev.length-1;i>=0;i--){ const e=ev[i]; if(e.d!==d0||!revBad(e)||seen.has(e.id)) continue; seen.add(e.id); if(st[e.id]&&!st[e.id].ok) ids.push(e.id); }
+  if(ids.length<REV_DAY_MIN){ prog.revDay=td; return; } if(ids.filter(id=>puzzles.some(p=>p.id===id)).length<3) return;   // Puzzles noch nicht geladen: später nochmal
+  prog.revDay=td; revStart('day', null, ids); saveProg(); }
+function artsPick(){ revDay(); { const mp=mtPick(); if(mp) return mp; }
   if(mini){ if(cur && !solved && cur.id===mini.ids[mini.i] && mini.shown===mini.i) mini.i++;   // „Weiter“ ohne Lösen überspringt das Puzzle
     while(mini.i<mini.ids.length){ const p=puzzles.find(x=>x.id===mini.ids[mini.i]); if(p){ mini.shown=mini.i; queueKind=mini.icon+' '+mini.label+' · '+(mini.i+1)+'/'+mini.ids.length; return p; } mini.i++; }
     mgFinish(); }
@@ -1181,7 +1199,7 @@ function sideOf(p){ const t=p.fen.split(' ')[1]; return p.premove?(t==='w'?'b':'
 function interleave(cands){ if(!cands.length) return null; const score=p=>((p.theme||'')!==lastTheme?2:0)+(sideOf(p)!==lastSide?1:0); return cands.reduce((b,p)=>score(p)>score(b)?p:b, cands[0]); }
 // ---------- Ereignis-Log (jedes gelöste/aufgegebene Puzzle) ----------
 prog.events = prog.events || [];
-function logEvent(o){ if(!cur) return; const m=$('mode').value; const wasRet=m==='arts'&&!!(artsState().st[cur.id]||{}).ret, fadeTotal0=m==='arts'?fadeTotal():0; prog.events.push({t:now(),d:today(),id:cur.id,mode:m,theme:cur.theme||'',rating:cur.rating||0,set:cur.set||'Starter set',ok:o.ok,hint:o.hint,secs:Math.round(o.secs*10)/10,err:o.err||'',reveal:o.reveal,skip:o.skip?true:undefined,cycle:m==='wood'?prog.wood.cycle:null,run:m==='arcade'?arcadeRun.start:null,cal:calib||''}); if(m==='arts'){ const e=prog.events[prog.events.length-1]; const net=artsNet(cur,o.secs); e.mv=artsMoves(cur); e.net=Math.round(net*10)/10; e.rho=Math.round(100*net/artsTarget(cur))/100; if(!wasRet&&(artsState().st[cur.id]||{}).ret){ prog.fades=fadeTotal0+1; fadeBanner(); } } levelUpdate(o); if(prog.events.length>30000) prog.events.splice(0,prog.events.length-30000); saveProg(); }
+function logEvent(o){ if(!cur) return; const m=$('mode').value; const wasRet=m==='arts'&&!!(artsState().st[cur.id]||{}).ret, fadeTotal0=m==='arts'?fadeTotal():0; prog.events.push({t:now(),d:today(),id:cur.id,mode:m,theme:cur.theme||'',rating:cur.rating||0,set:cur.set||'Starter set',ok:o.ok,hint:o.hint,secs:Math.round(o.secs*10)/10,err:o.err||'',reveal:o.reveal,skip:o.skip?true:undefined,cycle:m==='wood'?prog.wood.cycle:null,run:m==='arcade'?arcadeRun.start:null,cal:calib||''}); if(m==='arts'){ const e=prog.events[prog.events.length-1]; const net=artsNet(cur,o.secs); e.mv=artsMoves(cur); e.net=Math.round(net*10)/10; e.rho=Math.round(100*net/artsTarget(cur))/100; if(!wasRet&&(artsState().st[cur.id]||{}).ret){ prog.fades=fadeTotal0+1; fadeBanner(); } revCheck(); } levelUpdate(o); if(prog.events.length>30000) prog.events.splice(0,prog.events.length-30000); saveProg(); }
 function statsOf(ev){ const n=ev.length, ok=ev.filter(e=>e.ok&&!e.hint).length, times=ev.filter(e=>!e.reveal).map(e=>e.secs); const th={}; for(const e of ev){ th[e.theme]=th[e.theme]||{n:0,ok:0,t:[]}; th[e.theme].n++; if(e.ok&&!e.hint) th[e.theme].ok++; if(!e.reveal) th[e.theme].t.push(e.secs); }
   const errs={first:0,calc:0,hint:0,slow:0}; for(const e of ev) if(e.err) errs[e.err]=(errs[e.err]||0)+1;
   return {n, ok, acc:n?Math.round(100*ok/n):0, med:pct(times,.5), p90:pct(times,.9), fast:times.length?Math.round(100*times.filter(t=>t<=10).length/times.length):0, errs, themes:Object.fromEntries(Object.entries(th).map(([k,v])=>[k,{n:v.n,acc:Math.round(100*v.ok/v.n),med:pct(v.t,.5)}]))}; }
