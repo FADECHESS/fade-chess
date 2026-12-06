@@ -289,6 +289,7 @@ button.b{transition:transform .1s,background .2s}button.b:active{transform:scale
 </div>
 
 <div id="tab-stats" class="hidden">
+  <div class="panel" id="learnPanel" style="margin-bottom:10px"></div>
   <div class="panel" id="ratingPanel" style="margin-bottom:10px">
     <div class="rhead"><h2 id="rTitle" style="margin:0"></h2>
       <div class="rseg" id="rView"><button data-v="p" class="on"></button><button data-v="d"></button></div></div>
@@ -822,7 +823,7 @@ function mgAutoKey(){ const cats=mgCats().filter(c=>c.key.startsWith('t:')); if(
 function mgStreak(clean){ if(!clean){ prog.artsRun=0; saveProg(); return; } prog.artsRun=(prog.artsRun||0)+1;
   if(prog.artsRun>=MG_EVERY){ prog.artsRun=0; const key=mgAutoKey(); if(key && mgStart(key,true)){ prog.artsLastMg=key; const msg='🎉 '+MG_EVERY+' in Folge richtig – Mini-Game: '+mini.label+'!'; $('mgInfo').textContent=msg; toast(msg); } } saveProg(); }
 function mgFinish(){ const n=mini.res.length; if(!n){ mgStop(''); return; } const okc=mini.res.filter(r=>r.ok).length; const ts=mini.res.filter(r=>r.net!=null).map(r=>r.net); const avg=ts.length?Math.round(ts.reduce((a,b)=>a+b,0)/ts.length):0;
-  if(mini.key==='x:blitz'){ const fast=mini.res.filter(r=>r.fast).length, msg='⚡ Blitzrunde: '+fast+'/'+n+' in der Zeit, '+okc+'/'+n+' richtig'+(ts.length?' · Ø Denkzeit '+avg+' s':'')+(fast===n?' – sitzt!':''); toast(msg); if(fast===n) fireworks(4,6); mgStop(msg); return; }
+  if(mini.key==='x:blitz'){ if(okc===n&&n>=3) xpAdd('blitz',XP.blitz); if(n>=3&&mini.res.every(r=>r.fast)) xpAdd('blitzP',0); const fast=mini.res.filter(r=>r.fast).length, msg='⚡ Blitzrunde: '+fast+'/'+n+' in der Zeit, '+okc+'/'+n+' richtig'+(ts.length?' · Ø Denkzeit '+avg+' s':'')+(fast===n?' – sitzt!':''); toast(msg); if(fast===n) fireworks(4,6); mgStop(msg); return; }
   if(mini.exam){ const fast=mini.res.filter(r=>r.fast).length, msg='🎓 Abschlussprüfung Stapel '+mini.exam+': '+okc+'/'+n+' sauber, '+fast+' im Zieltempo'+(ts.length?' · Ø Denkzeit '+avg+' s':'')+(okc===n?' – perfekt!':''); const dk=(prog.decks||[]).filter(x=>x.n===mini.exam).pop(); if(dk){ dk.exam={n,ok:okc,fast}; saveProg(); } toast(msg); if(okc===n) fireworks(4,6); mgStop(msg); return; }
   const msg=mini.icon+' '+mini.label+' fertig: '+okc+'/'+n+' sauber'+(ts.length?' · Ø Denkzeit '+avg+' s':'')+(okc===n&&n>1?' – perfekt!':''); toast(msg); if(okc===n&&n>1) fireworks(4, 6); mgStop(msg); }
 function mgRecord(ok, net){ if(!mini||!cur||cur.id!==mini.ids[mini.i]) return; mini.res.push({ok,net,fast:!!ok&&net!=null&&net<=artsTarget(cur)}); mini.i++; if(mini.i>=mini.ids.length) mgFinish(); }
@@ -1120,7 +1121,7 @@ function stackRender(){ const box=$('stackBox'); if(!box) return; const on=LEVEL
   const lab={faded:tr('verblasst','faded'),near:tr('fast sicher','almost there'),live:tr('im Umlauf','in rotation'),stuck:tr('hartnäckig','stubborn'),fresh:tr('ungesehen','unseen')};
   let html='<div class="sh" id="sbHead"><b>'+tr('Stapel ','Stack ')+d.n+'</b><span>'+tr('noch ','')+rest+tr(' von ',' of ')+tot+tr('',' left')+' '+chev+'</span></div><div class="sbar">'+seg+'</div>'
     +'<div class="slg">'+['faded','near','live','stuck','fresh'].filter(k=>c[k]).map(k=>'<span style="--c:'+SB_COL[k]+'">'+lab[k]+' '+c[k]+'</span>').join('')+'</div>'
-    +'<div class="skpi"><div><small>'+tr('Heute','Today')+'</small><b>'+fadedToday+tr(' verblasst',' faded')+' · Rating '+sign(dayR).replace('-','−')+'</b></div><div><small>'+tr('Fällig jetzt','Due now')+'</small><b>'+due+tr(' Puzzles',' puzzles')+'</b></div><div style="grid-column:1/-1"><small>'+tr('Gesamtpunktzahl','All-time score')+'</small><b>'+fadeTotal()+tr(' verblasst',' faded')+'</b></div></div>';
+    +'<div class="skpi"><div><small>'+tr('Heute','Today')+'</small><b>'+fadedToday+tr(' verblasst',' faded')+' · Rating '+sign(dayR).replace('-','−')+'</b></div><div><small>'+tr('Fällig jetzt','Due now')+'</small><b>'+due+tr(' Puzzles',' puzzles')+'</b></div><div><small>'+tr('Kann heute noch verblassen','Can still fade today')+'</small><b>'+(f=>f&&f.left?f.left+tr(' Puzzles',' puzzles'):tr('nichts mehr','nothing more'))(fadeLeftToday())+'</b></div><div><small>'+tr('Gesamtpunktzahl','All-time score')+'</small><b>'+fadeTotal()+tr(' verblasst',' faded')+'</b></div></div>';
   if(open){ const f=deckFirsts(), last=f.slice(-DA_MIN), isClean=e=>e.ok&&!e.hint&&!e.reveal&&!e.skip&&(e.rho==null||e.rho<=1), isOk=e=>e.ok&&!e.reveal&&!e.skip;
     const clean=last.filter(isClean).length, okS=f.slice(-12).filter(isOk).length;
     let fit, fitPct, fitCol;
@@ -1220,7 +1221,7 @@ function sideOf(p){ const t=p.fen.split(' ')[1]; return p.premove?(t==='w'?'b':'
 function interleave(cands){ if(!cands.length) return null; const score=p=>((p.theme||'')!==lastTheme?2:0)+(sideOf(p)!==lastSide?1:0); return cands.reduce((b,p)=>score(p)>score(b)?p:b, cands[0]); }
 // ---------- Ereignis-Log (jedes gelöste/aufgegebene Puzzle) ----------
 prog.events = prog.events || [];
-function logEvent(o){ if(!cur) return; const m=$('mode').value; const wasRet=m==='arts'&&!!(artsState().st[cur.id]||{}).ret, fadeTotal0=m==='arts'?fadeTotal():0; prog.events.push({t:now(),d:today(),id:cur.id,mode:m,theme:cur.theme||'',rating:cur.rating||0,set:cur.set||'Lichess-Startset',ok:o.ok,hint:o.hint,secs:Math.round(o.secs*10)/10,err:o.err||'',reveal:o.reveal,skip:o.skip?true:undefined,cycle:m==='wood'?prog.wood.cycle:null,run:m==='arcade'?arcadeRun.start:null,cal:calib||''}); if(m==='arts'){ const e=prog.events[prog.events.length-1]; const net=artsNet(cur,o.secs); e.mv=artsMoves(cur); e.net=Math.round(net*10)/10; e.rho=Math.round(100*net/artsTarget(cur))/100; if(!wasRet&&(artsState().st[cur.id]||{}).ret){ prog.fades=fadeTotal0+1; fadeBanner(); } revCheck(); } levelUpdate(o); if(prog.events.length>30000) prog.events.splice(0,prog.events.length-30000); saveProg(); }
+function logEvent(o){ if(!cur) return; const m=$('mode').value; const wasRet=m==='arts'&&!!(artsState().st[cur.id]||{}).ret, fadeTotal0=m==='arts'?fadeTotal():0; prog.events.push({t:now(),d:today(),id:cur.id,mode:m,theme:cur.theme||'',rating:cur.rating||0,set:cur.set||'Lichess-Startset',ok:o.ok,hint:o.hint,secs:Math.round(o.secs*10)/10,err:o.err||'',reveal:o.reveal,skip:o.skip?true:undefined,cycle:m==='wood'?prog.wood.cycle:null,run:m==='arcade'?arcadeRun.start:null,cal:calib||''}); if(m==='arts'){ const e=prog.events[prog.events.length-1]; const net=artsNet(cur,o.secs); e.mv=artsMoves(cur); e.net=Math.round(net*10)/10; e.rho=Math.round(100*net/artsTarget(cur))/100; if(!wasRet&&(artsState().st[cur.id]||{}).ret){ prog.fades=fadeTotal0+1; fadeBanner(); } revCheck(); dayDoneCheck(); } levelUpdate(o); if(prog.events.length>30000) prog.events.splice(0,prog.events.length-30000); saveProg(); }
 function statsOf(ev){ const n=ev.length, ok=ev.filter(e=>e.ok&&!e.hint).length, times=ev.filter(e=>!e.reveal).map(e=>e.secs); const th={}; for(const e of ev){ th[e.theme]=th[e.theme]||{n:0,ok:0,t:[]}; th[e.theme].n++; if(e.ok&&!e.hint) th[e.theme].ok++; if(!e.reveal) th[e.theme].t.push(e.secs); }
   const errs={first:0,calc:0,hint:0,slow:0}; for(const e of ev) if(e.err) errs[e.err]=(errs[e.err]||0)+1;
   return {n, ok, acc:n?Math.round(100*ok/n):0, med:pct(times,.5), p90:pct(times,.9), fast:times.length?Math.round(100*times.filter(t=>t<=10).length/times.length):0, errs, themes:Object.fromEntries(Object.entries(th).map(([k,v])=>[k,{n:v.n,acc:Math.round(100*v.ok/v.n),med:pct(v.t,.5)}]))}; }
@@ -1564,8 +1565,62 @@ function renderRating(){ const box=$('rChart'); if(!box) return;
   svg.addEventListener('pointermove',show); svg.addEventListener('pointerdown',show); svg.addEventListener('pointerleave',hide); }
 
 // ---------- stats tab ----------
+// ---------- Lernfortschritt: Erfahrungspunkte nur für Lernbelege (nicht für bloßes Wiederholen), abgeleitet aus dem Verlauf – deshalb auch rückwirkend ----------
+const XP={fade:10, redo:4, fast:2, blitz:10, own:8}; const lEsc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function xpAdd(k,v){ prog.xpLog=prog.xpLog||[]; prog.xpLog.push({d:today(),k,v}); if(prog.xpLog.length>3000) prog.xpLog.splice(0,prog.xpLog.length-3000); saveProg(); }
+function dayAdd(n){ const d=new Date(); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
+function learnScan(){ const st={}, xp=[], firsts=[], chk=[], clean=[], att={};
+  for(const e of (prog.events||[])) if(e.mode==='arts'){ const s=st[e.id]||(st[e.id]={streak:0,day:'',bad:false,rho:null,ret:false,n:0,fastDay:''});
+    const ok=!!e.ok&&!e.reveal, cl=ok&&!e.hint, secs=e.net!=null?e.net:e.secs, th=e.theme||''; att[th]=(att[th]||0)+1;
+    if(s.n===0){ firsts.push({d:e.d,ok:cl}); s.first={d:e.d,secs,cl}; } if(s.ret) chk.push({d:e.d,ok:cl});
+    if(!ok){ s.streak=0; s.day=''; s.bad=true; }
+    else { if(cl&&s.bad){ xp.push({d:e.d,k:'redo',v:XP.redo,th}); s.bad=false; }
+      else if(cl&&!s.ret&&s.rho!=null&&e.rho!=null&&e.rho<=s.rho*0.85&&s.fastDay!==e.d){ xp.push({d:e.d,k:'fast',v:XP.fast,th}); s.fastDay=e.d; }
+      if(cl&&e.rho!=null&&e.rho<=1&&e.d!==s.day){ s.streak++; s.day=e.d; } }
+    const ret=s.streak>=ARTS.RET; if(ret&&!s.ret) xp.push({d:e.d,k:'fade',v:XP.fade,th}); s.ret=ret;
+    if(cl&&e.rho!=null){ s.rho=e.rho; clean.push({d:e.d,rho:e.rho}); } s.last={d:e.d,secs,cl,th,rating:e.rating||0}; s.n++; }
+  for(const x of (prog.xpLog||[])) xp.push({d:x.d,k:x.k,v:x.v||0,th:''});
+  return {st,xp,firsts,chk,clean,att}; }
+function fadeLeftToday(){ if(!prog.deck) return null; const {st}=artsState(), lc=deckLeeches(), td=today(); let left=0, hit=0;
+  for(const id of prog.deck.ids){ const s=st[id]; if(!s) continue; if(s.day===td) hit++; if(!s.ret&&!lc.has(id)&&s.streak>=ARTS.RET-1&&s.day!==td) left++; } return {left,hit}; }
+function dayDoneCheck(){ const td=today(); if(prog.dayDone===td) return; const f=fadeLeftToday(); if(!f||f.left>0||!f.hit) return; prog.dayDone=td;
+  toast(tr('Für heute kann nichts mehr verblassen: Jedes Puzzle, dem nur noch ein sauberer Tag fehlte, hat ihn heute bekommen. Morgen geht es weiter.','Nothing more can fade today: every puzzle that needed just one more clean day has had it today. More tomorrow.')); }
+function renderLearn(){ const el=$('learnPanel'); if(!el) return; const L=learnScan(), td=today(), d14=dayAdd(-14), d28=dayAdd(-28), d7=dayAdd(-7), d10=dayAdd(-10);
+  const sum=a=>a.reduce((x,y)=>x+y.v,0), inA=x=>x.d>d14, inB=x=>x.d>d28&&x.d<=d14, pc=(a)=>a.length?Math.round(100*a.filter(x=>x.ok).length/a.length):null, sh=v=>v==null?'–':v;
+  const xpAll=sum(L.xp), xpA=sum(L.xp.filter(inA)), xpT=sum(L.xp.filter(x=>x.d===td));
+  const kinds=[['fade',tr('Puzzle verblasst','Puzzle faded')],['redo',tr('früheren Fehler sauber gelöst','earlier mistake solved cleanly')],['fast',tr('schneller als beim letzten Mal','faster than last time')],['blitz',tr('Blitzrunde gehalten','blitz round held')],['own',tr('Fehler aus eigener Partie abgeräumt','mistake from own game cleared')]];
+  let h='<h2>'+tr('Lernfortschritt','Learning progress')+'</h2><p class="note">'+tr('Punkte gibt es nur für Belege, dass etwas gelernt wurde. Bloßes Wiederholen bringt keine. Alles wird aus deinem Verlauf im Adaptiv-Modus berechnet.','Points are only given for evidence of learning. Mere repetition earns none. Everything is computed from your history in Adaptive mode.')+'</p>';
+  h+='<div class="stats"><div class="stat"><b>'+xpAll+'</b><span>'+tr('XP gesamt','XP total')+'</span></div><div class="stat"><b>+'+xpA+'</b><span>'+tr('letzte 14 Tage','last 14 days')+'</span></div><div class="stat"><b>+'+xpT+'</b><span>'+tr('heute','today')+'</span></div></div>';
+  h+='<div class="note" style="margin-top:8px">'+kinds.map(([k,n])=>{ const a=L.xp.filter(x=>x.k===k&&inA(x)); return n+' ('+XP[k]+' XP): '+a.length+'×'; }).join(' · ')+tr(' – jeweils in den letzten 14 Tagen',' – each in the last 14 days')+'</div>';
+  // Zwei-Wochen-Vergleich
+  const fA=pc(L.firsts.filter(inA)), fB=pc(L.firsts.filter(inB)), rm=a=>a.length?Math.round(100*a.reduce((x,y)=>x+y.rho,0)/a.length):null, tA=rm(L.clean.filter(inA)), tB=rm(L.clean.filter(inB));
+  const fades=L.xp.filter(x=>x.k==='fade'), fdNow=fades.length, fdThen=fades.filter(x=>x.d<=d14).length;
+  let rThen=null; { const cut=Date.now()-14*86400000, lg=(typeof rLogGet==='function'?rLogGet():[]); for(const x of lg){ if(x[0]<=cut) rThen=x[1]; else break; } } const rNow=prog.rating!=null?plRating():null;
+  const dl=(a,b,u,inv)=>{ if(a==null||b==null) return ''; const d=b-a; const good=inv?d<0:d>0; return ' <span style="color:'+(d===0?'var(--muted)':good?'var(--good,#2bd6a0)':'var(--bad)')+'">('+(d>0?'+':'')+d+')</span>'; };
+  const row=(n,a,b,u,inv)=>'<div class="srow" style="margin-top:6px"><span>'+n+'</span><em>'+sh(a)+(a==null?'':(u||''))+' → <b>'+sh(b)+(b==null?'':(u||''))+'</b>'+dl(a,b,u,inv)+'</em></div>';
+  h+='<h2 style="margin-top:14px">'+tr('Du vor 14 Tagen und heute','You 14 days ago and today')+'</h2>'
+    +row(tr('Trefferquote beim ersten Versuch','Hit rate at first attempt'),fB,fA,' %')+row(tr('Denkzeit im Verhältnis zur Zielzeit','Thinking time relative to target'),tB,tA,' %',true)+row(tr('Puzzle-Rating','Puzzle rating'),rThen,rNow,'')+row(tr('Verblasste Puzzles gesamt','Faded puzzles in total'),fdThen,fdNow,'')
+    +'<div class="note" style="margin-top:6px">'+tr('Quote und Denkzeit vergleichen die letzten 14 Tage mit den 14 Tagen davor; Rating und Verblasste den Stand vor 14 Tagen mit heute. „–“ heißt: dafür gibt es noch keinen Verlauf.','Hit rate and thinking time compare the last 14 days with the 14 days before; rating and faded compare the state 14 days ago with today. "–" means there is no history for it yet.')+'</div>';
+  // Dieselben Puzzles, damals und heute
+  const pairs=[]; for(const id in L.st){ const s=L.st[id]; if(s.n<2||!s.first||!s.last||!s.last.cl||s.first.d>d10||s.last.d<=d7||s.first.secs==null||s.last.secs==null) continue; pairs.push({s,gain:(s.first.cl?0:60)+(s.first.secs-s.last.secs)}); }
+  pairs.sort((a,b)=>b.gain-a.gain); const sec=v=>Math.round(v)+' s';
+  h+='<h2 style="margin-top:14px">'+tr('Dieselben Puzzles, damals und heute','The same puzzles, then and now')+'</h2>'+(pairs.length?pairs.slice(0,4).filter(p=>p.gain>0).map(p=>'<div class="srow" style="margin-top:6px"><span>'+lEsc(motifName(p.s.last.th))+(p.s.last.rating?' · '+p.s.last.rating:'')+'</span><em>'+p.s.first.d.slice(8,10)+'.'+p.s.first.d.slice(5,7)+'.: '+sec(p.s.first.secs)+(p.s.first.cl?'':tr(' mit Fehler',' with a mistake'))+' → <b>'+sec(p.s.last.secs)+tr(' sauber',' clean')+'</b></em></div>').join('')||'<div class="note">'+tr('Noch keine klare Verbesserung an einem einzelnen Puzzle.','No clear improvement on a single puzzle yet.')+'</div>':'<div class="note">'+tr('Erscheint, sobald du Puzzles, die du vor mindestens 10 Tagen zum ersten Mal gesehen hast, in den letzten 7 Tagen sauber gelöst hast.','Appears once you have cleanly solved, within the last 7 days, puzzles you first saw at least 10 days ago.')+'</div>');
+  // Fortschritt je Motiv
+  const mo={}; for(const x of L.xp) if(x.th){ const m=mo[x.th]||(mo[x.th]={all:0,a:0}); m.all+=x.v; if(inA(x)) m.a+=x.v; } const ml=Object.entries(mo).sort((a,b)=>b[1].all-a[1].all), none=Object.keys(L.att).filter(t=>t&&!mo[t]&&L.att[t]>=5).sort((a,b)=>L.att[b]-L.att[a]);
+  h+='<h2 style="margin-top:14px">'+tr('Fortschritt je Motiv','Progress by motif')+'</h2>'+(ml.length?ml.slice(0,8).map(([t,m])=>'<div class="srow" style="margin-top:6px"><span>'+lEsc(motifName(t))+' · '+tr('Stufe ','Level ')+(1+Math.floor(Math.sqrt(m.all/20)))+'</span><em>'+m.all+' XP'+(m.a?' (+'+m.a+tr(' in 14 Tagen',' in 14 days')+')':tr(' (zuletzt kein Zuwachs)',' (no recent gain)'))+'</em></div>').join(''):'<div class="note">'+tr('Noch keine Punkte.','No points yet.')+'</div>')
+    +(none.length?'<div class="note" style="margin-top:6px">'+tr('Geübt, aber noch ohne Lernbeleg: ','Practised but no evidence of learning yet: ')+none.slice(0,4).map(t=>lEsc(motifName(t))).join(', ')+'</div>':'');
+  // Haltbarkeit
+  const cA=L.chk.filter(inA), cOk=L.chk.filter(x=>x.ok).length;
+  h+='<h2 style="margin-top:14px">'+tr('Haltbarkeit','Durability')+'</h2><div class="note">'+(L.chk.length?tr('Von '+L.chk.length+' Prüfungen bereits verblasster Puzzles hast du '+cOk+' sauber gelöst ('+pc(L.chk)+' %)','Of '+L.chk.length+' checks of already faded puzzles you solved '+cOk+' cleanly ('+pc(L.chk)+' %)')+(cA.length?tr(' · letzte 14 Tage: ',' · last 14 days: ')+pc(cA)+' %':'')+'.':tr('Noch keine Prüfung. Verblasste Puzzles kommen in der Blitzrunde und in der Abschlussprüfung zurück; dann steht hier, wie viel noch sitzt.','No check yet. Faded puzzles return in the blitz round and the final exam; this will then show how much still holds.'))+'</div>';
+  // Stufen mit Bedeutung
+  const redo=L.xp.filter(x=>x.k==='redo').length, lg=prog.xpLog||[], dk=prog.decks||[], ownDone=lg.some(x=>x.k==='own')||Object.values((prog.own&&prog.own.st)||{}).some(s=>s&&s.done);
+  const ms=[]; for(const n of [10,25,50,100,250,500]) ms.push([n+tr(' Puzzles verblasst',' puzzles faded'),fdNow>=n,fdNow+'/'+n]);
+  ms.push([tr('25 frühere Fehler sauber gelöst','25 earlier mistakes solved cleanly'),redo>=25,redo+'/25'],[tr('Fehler aus eigener Partie abgeräumt','Mistake from own game cleared'),ownDone,''],[tr('Blitzrunde komplett in der Zeit','Blitz round fully in time'),lg.some(x=>x.k==='blitzP'),''],[tr('Stapel geschafft','Stack finished'),dk.some(x=>!x.early),''],[tr('Abschlussprüfung fehlerfrei','Final exam without a mistake'),dk.some(x=>x.exam&&x.exam.ok===x.exam.n),'']);
+  const got=ms.filter(m=>m[1]).length, next=ms.find(m=>!m[1]);
+  h+='<h2 style="margin-top:14px">'+tr('Stufe ','Level ')+got+tr(' von ',' of ')+ms.length+'</h2><div class="note">'+(next?tr('Nächster Meilenstein: ','Next milestone: ')+next[0]+(next[2]?' ('+next[2]+')':''):tr('Alle Meilensteine erreicht.','All milestones reached.'))+'</div><div class="note" style="margin-top:6px">'+ms.map(m=>(m[1]?'✓ ':'○ ')+m[0]).join(' · ')+'</div>';
+  el.innerHTML=h; }
 function renderStats(){
-  renderAvoid(); renderRating();
+  renderAvoid(); renderRating(); try{ renderLearn(); }catch(e){ console.error(e); }
   const fl=filtered(); const cs=fl.map(p=>prog.cards[p.id]).filter(Boolean);
   $('tTotal').textContent=fl.length; $('tSeen').textContent=cs.filter(c=>c.seen).length; $('tMature').textContent=cs.filter(c=>c.iv>=21).length;
   const ok=cs.reduce((a,c)=>a+c.ok,0), n=cs.reduce((a,c)=>a+c.seen,0); $('tAcc').textContent=(n?Math.round(100*ok/n):0)+'%';
