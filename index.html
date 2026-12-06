@@ -813,7 +813,10 @@ function mgStart(key, queued){ const c=mgCats().find(x=>x.key===key); if(!c) ret
   const w=p=>{ const s=st[p.id]; return (s ? (s.ret?-1:artsTerm(s)) : 3)+Math.random()*0.5; };   // falsch > Tipp > neu > langsam > schnell > automatisiert
   const ids=c.list.filter(p=>!cur||p.id!==cur.id||c.list.length<=1).map(p=>[w(p),p.id]).sort((a,b)=>b[0]-a[0]).slice(0,MG_LEN).map(x=>x[1]); if(!ids.length) return false;
   mini={key, label:c.label, icon:c.icon, ids, i:0, res:[]}; $('mgInfo').textContent=''; mgUI(); if(!queued) load(pick()); return true; }
-function mgStop(msg){ if(mini&&mini.key==='x:rev') prog.revAt=(prog.events||[]).length; mini=null; mgUI(); if(msg) $('mgInfo').textContent=msg; }
+// Abstand zwischen Mini-Games: nach einem beendeten Mini-Game kommen erst MG_GAP normale Puzzles, bevor das nächste starten darf (Abschlussprüfung und Revanche zum Tagesstart ausgenommen)
+const MG_GAP=10;
+function mgCool(){ const ev=prog.events||[]; if(typeof prog.mgEndAt!=='number') return true; if(prog.mgEndAt>ev.length) prog.mgEndAt=0; let c=0; for(let i=ev.length-1;i>=prog.mgEndAt;i--) if(ev[i].mode==='arts'&&++c>=MG_GAP) return true; return false; }
+function mgStop(msg){ if(mini){ prog.mgEndAt=(prog.events||[]).length; if(mini.key==='x:rev') prog.revAt=prog.mgEndAt; } mini=null; mgUI(); if(msg) $('mgInfo').textContent=msg; }
 const MG_EVERY=15;   // Mini-Game als Ereignis: nach so vielen richtigen Lösungen in Folge; danach beginnt die Serie wieder bei 0
 function mgUI(){ $('mgBar').classList.toggle('hidden', !mini); $('mgNow').textContent=mini?mini.icon+' '+mini.label+' in progress':''; }
 function mgAutoKey(){ const cats=mgCats().filter(c=>c.key.startsWith('t:')); if(!cats.length) return null; const by={}; for(const e of (prog.events||[])) if(e.mode==='arts'&&e.theme){ const s=by[e.theme]||(by[e.theme]={n:0,bad:0}); s.n++; s.bad+=(!e.ok||e.reveal)?1:(e.hint?0.7:(e.rho>1?0.4:0)); }
@@ -821,7 +824,7 @@ function mgAutoKey(){ const cats=mgCats().filter(c=>c.key.startsWith('t:')); if(
   const known=scored.filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0]); if(known.length) return known[0][1];   // schwächstes Motiv zuerst
   return scored[Math.floor(Math.random()*scored.length)][1]; }
 function mgStreak(clean){ if(!clean){ prog.artsRun=0; saveProg(); return; } prog.artsRun=(prog.artsRun||0)+1;
-  if(prog.artsRun>=MG_EVERY){ prog.artsRun=0; const key=mgAutoKey(); if(key && mgStart(key,true)){ prog.artsLastMg=key; const msg='🎉 '+MG_EVERY+' correct in a row – mini-game: '+mini.label+'!'; $('mgInfo').textContent=msg; toast(msg); } } saveProg(); }
+  if(prog.artsRun>=MG_EVERY && mgCool()){ prog.artsRun=0; const key=mgAutoKey(); if(key && mgStart(key,true)){ prog.artsLastMg=key; const msg='🎉 '+MG_EVERY+' correct in a row – mini-game: '+mini.label+'!'; $('mgInfo').textContent=msg; toast(msg); } } saveProg(); }
 function mgFinish(){ const n=mini.res.length; if(!n){ mgStop(''); return; } const okc=mini.res.filter(r=>r.ok).length; const ts=mini.res.filter(r=>r.net!=null).map(r=>r.net); const avg=ts.length?Math.round(ts.reduce((a,b)=>a+b,0)/ts.length):0;
   if(mini.key==='x:blitz'){ if(okc===n&&n>=3) xpAdd('blitz',XP.blitz); if(n>=3&&mini.res.every(r=>r.fast)) xpAdd('blitzP',0); const fast=mini.res.filter(r=>r.fast).length, msg='⚡ Blitz round: '+fast+'/'+n+' in time, '+okc+'/'+n+' correct'+(ts.length?' · avg thinking time '+avg+' s':'')+(fast===n?' – it holds!':''); toast(msg); if(fast===n) fireworks(4,6); mgStop(msg); return; }
   if(mini.exam){ const fast=mini.res.filter(r=>r.fast).length, msg='🎓 Final exam stack '+mini.exam+': '+okc+'/'+n+' clean, '+fast+' at target pace'+(ts.length?' · avg thinking time '+avg+' s':'')+(okc===n?' – perfect!':''); const dk=(prog.decks||[]).filter(x=>x.n===mini.exam).pop(); if(dk){ dk.exam={n,ok:okc,fast}; saveProg(); } toast(msg); if(okc===n) fireworks(4,6); mgStop(msg); return; }
@@ -837,10 +840,10 @@ function revStart(kind, lastId, pool){ const have=id=>puzzles.some(p=>p.id===id)
   mini={key:'x:rev', label:'Rematch', icon:'⚔️', ids, i:0, res:[]}; mgUI();
   const msg=kind==='leech'?'⚔️ This puzzle has beaten you '+DECK_LEECH+' times – rematch: it comes back with '+(mini.ids.length-1)+' other problem puzzles.':kind==='day'?'⚔️ Rematch to start the day: '+mini.ids.length+' puzzles you got wrong last time.':'⚔️ Three mistakes in the last ten puzzles – rematch with your '+mini.ids.length+' most recent problem puzzles.'; $('mgInfo').textContent=msg; toast(msg);
   prog.revAt=(prog.events||[]).length; const d=today(); prog.revN=(prog.revN&&prog.revN.d===d)?{d,n:prog.revN.n+1}:{d,n:1}; return true; }
-function revCheck(){ if(mini||!cur) return; const ev=prog.events||[], e=ev[ev.length-1]; if(!e||!revBad(e)) return;
+function revCheck(){ if(mini||!cur||!mgCool()) return; const ev=prog.events||[], e=ev[ev.length-1]; if(!e||!revBad(e)) return;
   if(prog.deck&&prog.deck.ids.includes(cur.id)&&ev.slice(prog.deck.ev0||0).filter(x=>x.id===cur.id&&revBad(x)).length===DECK_LEECH){ if(revStart('leech',cur.id)) return; }
   if(prog.revN&&prog.revN.d===today()&&prog.revN.n>=REV_DAYMAX) return; if((prog.revAt||0)>ev.length) prog.revAt=0;
-  if(ev.slice(prog.revAt||0).filter(x=>x.mode==='arts').slice(-REV_WIN).filter(revBad).length>=REV_ERR) revStart('series'); }
+  if(ev.slice(Math.max(prog.revAt||0,prog.mgEndAt||0)).filter(x=>x.mode==='arts').slice(-REV_WIN).filter(revBad).length>=REV_ERR) revStart('series'); }   // Fehler aus einem Mini-Game zählen nicht mit
 function revDay(){ const td=today(); if(mini||prog.revDay===td) return; const ev=(prog.events||[]).filter(e=>e.mode==='arts'); let d0=''; for(let i=ev.length-1;i>=0;i--) if(ev[i].d<td){ d0=ev[i].d; break; }
   const {st}=artsState(), seen=new Set(), ids=[]; if(d0) for(let i=ev.length-1;i>=0;i--){ const e=ev[i]; if(e.d!==d0||!revBad(e)||seen.has(e.id)) continue; seen.add(e.id); if(st[e.id]&&!st[e.id].ok) ids.push(e.id); }
   if(ids.length<REV_DAY_MIN){ prog.revDay=td; return; } if(ids.filter(id=>puzzles.some(p=>p.id===id)).length<3) return;   // Puzzles noch nicht geladen: später nochmal
@@ -855,7 +858,7 @@ function blitzTick(){ if(!mini||mini.key!=='x:blitz'){ clearInterval(blitzIv); b
   const left=artsTarget(cur)-(now()-(startT||shownT)-waitT)/1000; $('mgNow').textContent=mini.icon+' '+mini.label+' '+(mini.i+1)+'/'+mini.ids.length+' in progress · '+(left>0?Math.ceil(left)+' s':'time is up'); }
 // Meilenstein statt exakter Zahl: greift auch, wenn die Zehnerschwelle auf einem anderen Stand der Seite überschritten wurde. Wer beim ersten Aufruf schon ≥ BLITZ_EVERY hat, bekommt gleich eine Runde.
 function blitzCheck(){ const m=Math.floor(fadeTotal()/BLITZ_EVERY); if(typeof prog.blitzAt!=='number') prog.blitzAt=Math.max(0,m-1); if(m>prog.blitzAt){ prog.blitzAt=m; prog.blitzDue=true; } }
-function artsPick(){ revDay(); blitzCheck(); if(!mini&&prog.blitzDue) blitzStart(); { const mp=mtPick(); if(mp) return mp; }
+function artsPick(){ revDay(); blitzCheck(); if(!mini&&prog.blitzDue&&mgCool()) blitzStart(); { const mp=mtPick(); if(mp) return mp; }
   if(mini){ if(cur && !solved && cur.id===mini.ids[mini.i] && mini.shown===mini.i) mini.i++;   // „Weiter“ ohne Lösen überspringt das Puzzle
     while(mini.i<mini.ids.length){ const p=puzzles.find(x=>x.id===mini.ids[mini.i]); if(p){ mini.shown=mini.i; queueKind=mini.icon+' '+mini.label+' · '+(mini.i+1)+'/'+mini.ids.length; return p; } mini.i++; }
     mgFinish(); }
