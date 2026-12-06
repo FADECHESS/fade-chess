@@ -793,7 +793,7 @@ function artsList(){ const l=filtered().filter(p=>!isOpening(p)); if(!LEVELS) re
   if(prog.deck){ const ids=new Set(prog.deck.ids), lc=deckLeeches(); return l.filter(p=>ids.has(p.id)&&!lc.has(p.id)); }
   const used=new Set(prog.deckUsed||[]); return l.filter(p=>!used.has(p.id)); }
 // Mini-Games: bis zu 5 Puzzles einer Kategorie (Motiv oder Markierung) am Stück, schwächste zuerst
-let mini=null; const MG_LEN=5;
+let mini=null; const MG_LEN=5, EXAM_LEN=10;   // Abschlussprüfung nach einem geschafften Stapel: so viele zufällige Puzzles daraus
 function themeName(t){ return String(t||'').replace(/([a-z])([A-Z0-9])/g,'$1 $2').replace(/^./,c=>c.toUpperCase()); }
 function mgCats(){ const list=artsList(); const by={}; for(const p of list){ const t=p.theme||''; if(t) (by[t]=by[t]||[]).push(p); }
   const cats=Object.keys(by).filter(t=>by[t].length>=3).sort((a,b)=>themeName(a).localeCompare(themeName(b))).map(t=>({key:'t:'+t, label:themeName(t)+' Training', icon:'🎯', list:by[t]}));
@@ -816,8 +816,9 @@ function mgAutoKey(){ const cats=mgCats().filter(c=>c.key.startsWith('t:')); if(
 function mgStreak(clean){ if(!clean){ prog.artsRun=0; saveProg(); return; } prog.artsRun=(prog.artsRun||0)+1;
   if(prog.artsRun>=MG_EVERY){ prog.artsRun=0; const key=mgAutoKey(); if(key && mgStart(key,true)){ prog.artsLastMg=key; const msg='🎉 '+MG_EVERY+' correct in a row – mini-game: '+mini.label+'!'; $('mgInfo').textContent=msg; toast(msg); } } saveProg(); }
 function mgFinish(){ const n=mini.res.length; if(!n){ mgStop(''); return; } const okc=mini.res.filter(r=>r.ok).length; const ts=mini.res.filter(r=>r.net!=null).map(r=>r.net); const avg=ts.length?Math.round(ts.reduce((a,b)=>a+b,0)/ts.length):0;
+  if(mini.exam){ const fast=mini.res.filter(r=>r.fast).length, msg='🎓 Final exam stack '+mini.exam+': '+okc+'/'+n+' clean, '+fast+' at target pace'+(ts.length?' · avg thinking time '+avg+' s':'')+(okc===n?' – perfect!':''); const dk=(prog.decks||[]).filter(x=>x.n===mini.exam).pop(); if(dk){ dk.exam={n,ok:okc,fast}; saveProg(); } toast(msg); if(okc===n) fireworks(4,6); mgStop(msg); return; }
   const msg=mini.icon+' '+mini.label+' done: '+okc+'/'+n+' clean'+(ts.length?' · avg think time '+avg+' s':'')+(okc===n&&n>1?' – perfect!':''); toast(msg); if(okc===n&&n>1) fireworks(4, 6); mgStop(msg); }
-function mgRecord(ok, net){ if(!mini||!cur||cur.id!==mini.ids[mini.i]) return; mini.res.push({ok,net}); mini.i++; if(mini.i>=mini.ids.length) mgFinish(); }
+function mgRecord(ok, net){ if(!mini||!cur||cur.id!==mini.ids[mini.i]) return; mini.res.push({ok,net,fast:!!ok&&net!=null&&net<=artsTarget(cur)}); mini.i++; if(mini.i>=mini.ids.length) mgFinish(); }
 function artsPick(){ { const mp=mtPick(); if(mp) return mp; }
   if(mini){ if(cur && !solved && cur.id===mini.ids[mini.i] && mini.shown===mini.i) mini.i++;   // „Weiter“ ohne Lösen überspringt das Puzzle
     while(mini.i<mini.ids.length){ const p=puzzles.find(x=>x.id===mini.ids[mini.i]); if(p){ mini.shown=mini.i; queueKind=mini.icon+' '+mini.label+' · '+(mini.i+1)+'/'+mini.ids.length; return p; } mini.i++; }
@@ -949,8 +950,10 @@ function deckCheck(){ if(!LEVELS||!prog.deck||deckLeft()>0) return; const d=prog
   const ev=(prog.events||[]).slice(d.ev0||0).filter(e=>e.mode==='arts'&&d.ids.includes(e.id));
   prog.decks=prog.decks||[]; prog.decks.push({n:d.n, size:d.ids.length, made:d.made, done:today(), attempts:ev.length, stuck:lc.size, R0:d.R, R1:plRating()});
   prog.deckUsed=(prog.deckUsed||[]).concat(d.ids); prog.deck=null; prog.calibN=0; prog.rd=Math.max(rdNow(), RD_REDO); saveProg();
-  const msg='Stack '+d.n+' cleared! '+ev.length+' attempts'+(lc.size?', '+lc.size+' stubborn puzzles moved to the Blunder Pile':'')+'. A short recalibration, then your next stack.';
-  toast(msg); setMsg('Stack cleared',msg); fireworks(6,8); stackQuote('done'); }
+  { const pool=d.ids.filter(id=>!lc.has(id)&&puzzles.some(p=>p.id===id)); for(let a=pool.length-1;a>0;a--){ const b=Math.floor(Math.random()*(a+1)); [pool[a],pool[b]]=[pool[b],pool[a]]; }
+    const ids=pool.slice(0,EXAM_LEN); if(ids.length>=3){ if(mini) mgStop(''); mini={key:'x:exam', exam:d.n, label:'Final exam · stack '+d.n, icon:'🎓', ids, i:0, res:[]}; mgUI(); } }
+  let msg='Stack '+d.n+' cleared! '+ev.length+' attempts'+(lc.size?', '+lc.size+' stubborn puzzles moved to the Blunder Pile':'')+'. A short recalibration, then your next stack.';
+  if(mini&&mini.exam) msg+=' First the final exam: '+mini.ids.length+' puzzles from this stack.'; toast(msg); setMsg('Stack cleared',msg); fireworks(6,8); stackQuote('done'); }
 function deckHud(){ if(!LEVELS) return ''; if(prog.deck){ const {st}=artsState(); const live=prog.deck.ids.filter(id=>st[id]&&!st[id].ret).length;
     return 'Stack '+prog.deck.n+': '+deckLeft()+' of '+prog.deck.ids.length+' left · '+(live>=DECK_WIP?'new puzzles paused until some fade · ':''); }
   return 'Calibrating: '+plRating()+' ± '+ciHalf()+' · '+Math.min(prog.calibN||0,CAL_MIN)+'/'+CAL_MIN+' · '; }
