@@ -7,7 +7,7 @@ if(typeof puzzles==='undefined' || typeof prog==='undefined' || typeof pick!=='f
 const T=(de,en)=>tr(de,en);
 const OG={SET:'My games', ENGINE:'engine/stockfish-19-lite-single.js',
   N1:40000,      // nodes per game position (first pass)
-  N2:250000,     // nodes to confirm a candidate and to extend its solution
+  N2:2000000,    // nodes to confirm a candidate and to extend its solution (the confirmation itself runs at 1.6× = 3.2 million)
   WIN:0.8,       // … and so does any other clearly winning move when the best move wins
   TIE:0.12,      // moves this close to the best one count as correct too
   LOSS:0.2,      // a move counts as a mistake from this loss of winning chances (scale −1 … +1)
