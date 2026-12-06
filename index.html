@@ -1329,7 +1329,7 @@ function finish(){
     showCombo(label, streak); }
   else { fireworks(1); sndGood(); }
   if(mode==='arcade' && cur){ arcRetryTick(); if(hadError) arcRetryAdd(cur.id); }
-  if(cur){ if(hadError) addMiss(cur.id); else if(!usedHint){ const mm=missOk(cur.id); if(mm) toast(mm.done?'🧺 Out of the Blunder Pile ('+MISS_NEED+'/'+MISS_NEED+' on different days)':'🧺 Blunder Pile: '+mm.ok+'/'+MISS_NEED+' solved cleanly – back from tomorrow'); } syncMissBtn(); }
+  if(cur){ if(hadError) addMiss(cur.id); else if(!usedHint){ const mm=missOk(cur.id); if(mm&&mm.done) toast('🧺 Out of the Blunder Pile ('+MISS_NEED+'/'+MISS_NEED+' on different days)'); } syncMissBtn(); }
   if(mode==='arcade' && cur){ arcadeRun.seen.add(cur.id); if((settings.arcadeOrder||'random')==='seq') seqAdvance();
     let pts=0; if(!hadError){ const base=usedHint?50:100; const bonus=usedHint?0:(secs<=settings.fastSec?50:secs<=2*settings.fastSec?20:0); pts=Math.round((base+bonus)*arcadeMult()); }
     arcadeRun.score+=pts; arcadeRun.solved++; arcadeRun.best=Math.max(arcadeRun.best,streak);
