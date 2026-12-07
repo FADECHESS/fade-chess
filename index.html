@@ -974,8 +974,9 @@ function mtStatsHtml(){ const me=mtEvents(), cl=e=>e.ok&&!e.hint&&!e.reveal, per
   return h; }
 // ---------- Einstufung und fester Stapel (nur öffentliche Version) ----------
 // Solange das Puzzle-Rating sich noch bewegt, wird eingestuft. Sobald das 95-%-Intervall schmal genug ist und das Rating stagniert,
-// entsteht ein fester Stapel. Er ist geschafft, wenn jedes Puzzle verblasst ist oder als hartnäckig in den Blunder Pile gewandert ist.
-const DECK_N=150, DECK_WIP=25, DECK_LEECH=5, CAL_MIN=30, CAL_RD=75, CAL_FLAT=80, CAL_LOOK=20, RD_START=350, RD_REDO=150;
+// entsteht ein fester Stapel. Gleitender Nachschub: Sobald nur noch ein Drittel offen ist (DECK_REFILL), gilt der Stapel als geschafft – die offenen Puzzles
+// wandern in den nächsten Stapel, der mit neuen auf dem aktuellen Niveau aufgefüllt wird (ohne Neueinstufung). Hartnäckige gehen in den Blunder Pile.
+const DECK_N=150, DECK_REFILL=Math.round(DECK_N/3), DECK_WIP=25, DECK_LEECH=5, CAL_MIN=30, CAL_RD=75, CAL_FLAT=80, CAL_LOOK=20, RD_START=350, RD_REDO=150;
 function rdNow(){ return prog.rd||RD_START; }
 function ciHalf(){ return Math.round(1.96*rdNow()); }
 function rdUpdate(R, r, S){ const q=Math.LN10/400, g=1/Math.sqrt(1+3*q*q*80*80/(Math.PI*Math.PI)); const E=1/(1+Math.pow(10,-g*(R-r)/400));
@@ -996,7 +997,21 @@ function deckMake(Rb, carry, note){ const R=Rb||plRating(), keep=(carry||[]).sli
   prog.deck={n:(prog.decks||[]).length+1, ids, made:today(), R:Math.round(R), ci:ciHalf(), ev0:(prog.events||[]).length};
   prog.bands=prog.bands||[]; for(const id of ids){ const p=puzzles.find(x=>x.id===id); const b=bandOf(p.rating); if(!prog.bands.includes(b)) prog.bands.push(b); }
   saveProg(); const msg=note||('Calibration done: about '+Math.round(R)+' ± '+prog.deck.ci+'. Your stack '+prog.deck.n+' with '+ids.length+' puzzles is ready.'); toast(msg); setMsg('New stack',msg); fireworks(2,3); return true; }
-function deckCheck(){ if(!LEVELS||!prog.deck||deckLeft()>0) return; const d=prog.deck, lc=deckLeeches();
+// Gleitender Nachschub: ab einem Drittel Restbestand neuer Stapel mit den offenen Puzzles. Schlägt das Auffüllen fehl, erst nach 20 weiteren Versuchen erneut.
+function deckRoll(){ const d=prog.deck, {st}=artsState(), lc=deckLeeches();
+  const carry=d.ids.filter(id=>!(st[id]&&st[id].ret)&&!lc.has(id)), ev=(prog.events||[]).slice(d.ev0||0).filter(e=>e.mode==='arts'&&d.ids.includes(e.id));
+  const faded=d.ids.filter(id=>st[id]&&st[id].ret&&puzzles.some(p=>p.id===id)); for(let a=faded.length-1;a>0;a--){ const b=Math.floor(Math.random()*(a+1)); [faded[a],faded[b]]=[faded[b],faded[a]]; }
+  const used0=prog.deckUsed, decks0=(prog.decks||[]).slice(); prog.decks=prog.decks||[];
+  prog.decks.push({n:d.n, size:d.ids.length, made:d.made, done:today(), attempts:ev.length, stuck:lc.size, R0:d.R, R1:plRating(), rolled:carry.length});
+  prog.deckUsed=(prog.deckUsed||[]).concat(d.ids.filter(id=>!carry.includes(id))); const ids=faded.slice(0,EXAM_LEN);
+  let msg='Stack '+d.n+' two-thirds faded! '+ev.length+' attempts'+(lc.size?', '+lc.size+' stubborn puzzles moved to the Blunder Pile':'')+'. Stack '+((prog.decks||[]).length+1)+' keeps your '+carry.length+' open puzzles and tops up with new ones at your level.'; if(ids.length>=3) msg+=' First the final exam: '+ids.length+' faded puzzles from this stack.';
+  if(mini&&ids.length>=3) mgStop(''); prog.deck=null;
+  if(!deckMake(plRating(), carry, msg)){ prog.deck=d; prog.decks=decks0; prog.deckUsed=used0; d.noRoll=ev.length; saveProg(); return false; }   // kein passender Nachschub geladen: alter Stapel läuft weiter, später neuer Versuch
+  if(ids.length>=3){ mini={key:'x:exam', exam:d.n, label:'Final exam · stack '+d.n, icon:'🎓', ids, i:0, res:[]}; mgUI(); }
+  fireworks(6,8); stackQuote('done'); return true; }
+function deckCheck(){ if(!LEVELS||!prog.deck) return; const left=deckLeft();
+  if(left>0){ const d=prog.deck; if(left<=DECK_REFILL&&!(d.noRoll&&(prog.events||[]).length-(d.ev0||0)<d.noRoll+20)) deckRoll(); return; }
+  const d=prog.deck, lc=deckLeeches();
   const ev=(prog.events||[]).slice(d.ev0||0).filter(e=>e.mode==='arts'&&d.ids.includes(e.id));
   prog.decks=prog.decks||[]; prog.decks.push({n:d.n, size:d.ids.length, made:d.made, done:today(), attempts:ev.length, stuck:lc.size, R0:d.R, R1:plRating()});
   prog.deckUsed=(prog.deckUsed||[]).concat(d.ids); prog.deck=null; prog.calibN=0; prog.rd=Math.max(rdNow(), RD_REDO); saveProg();
@@ -1005,7 +1020,7 @@ function deckCheck(){ if(!LEVELS||!prog.deck||deckLeft()>0) return; const d=prog
   let msg='Stack '+d.n+' cleared! '+ev.length+' attempts'+(lc.size?', '+lc.size+' stubborn puzzles moved to the Blunder Pile':'')+'. A short recalibration, then your next stack.';
   if(mini&&mini.exam) msg+=' First the final exam: '+mini.ids.length+' puzzles from this stack.'; toast(msg); setMsg('Stack cleared',msg); fireworks(6,8); stackQuote('done'); }
 function deckHud(){ if(!LEVELS) return ''; if(prog.deck){ const {st}=artsState(); const live=prog.deck.ids.filter(id=>st[id]&&!st[id].ret).length;
-    return 'Stack '+prog.deck.n+': '+deckLeft()+' of '+prog.deck.ids.length+' left · '+(live>=DECK_WIP?'repeats come before new puzzles · ':''); }
+    return 'Stack '+prog.deck.n+': '+deckLeft()+' of '+prog.deck.ids.length+' left (refill at '+DECK_REFILL+') · '+(live>=DECK_WIP?'repeats come before new puzzles · ':''); }
   return 'Calibrating: '+plRating()+' ± '+ciHalf()+' · '+Math.min(prog.calibN||0,CAL_MIN)+'/'+CAL_MIN+' · '; }
 // ---------- Überspringen im Adaptiv-Modus: erlaubt, aber es zählt als Fehlversuch und wird als Ausweichen sichtbar ----------
 let shownT=0;
@@ -1129,7 +1144,7 @@ function stackRender(){ const box=$('stackBox'); if(!box) return; const on=LEVEL
   const tot=d.ids.length, rest=tot-c.faded-c.stuck, w=v=>(100*v/tot).toFixed(2)+'%';
   const seg=['faded','near','live','stuck','fresh'].map(k=>'<i style="width:'+w(c[k])+';background:'+SB_COL[k]+'"></i>').join('');
   const lab={faded:tr('verblasst','faded'),near:tr('fast sicher','almost there'),live:tr('im Umlauf','in rotation'),stuck:tr('hartnäckig','stubborn'),fresh:tr('ungesehen','unseen')};
-  let html='<div class="sh" id="sbHead"><b>'+tr('Stapel ','Stack ')+d.n+'</b><span>'+tr('noch ','')+rest+tr(' von ',' of ')+tot+tr('',' left')+' '+chev+'</span></div><div class="sbar">'+seg+'</div>'
+  let html='<div class="sh" id="sbHead"><b>'+tr('Stapel ','Stack ')+d.n+'</b><span>'+tr('noch ','')+rest+tr(' von ',' of ')+tot+tr('',' left')+' · '+tr('Nachschub bei ','refill at ')+DECK_REFILL+' '+chev+'</span></div><div class="sbar">'+seg+'</div>'
     +'<div class="slg">'+['faded','near','live','stuck','fresh'].filter(k=>c[k]).map(k=>'<span style="--c:'+SB_COL[k]+'">'+lab[k]+' '+c[k]+'</span>').join('')+'</div>'
     +'<div class="skpi"><div><small>'+tr('Heute','Today')+'</small><b>'+fadedToday+tr(' verblasst',' faded')+' · Rating '+sign(dayR).replace('-','−')+'</b></div><div><small>'+tr('Fällig jetzt','Due now')+'</small><b>'+due+tr(' Puzzles',' puzzles')+'</b></div><div><small>'+tr('Kann heute noch verblassen','Can still fade today')+'</small><b>'+(f=>f&&f.left?f.left+tr(' Puzzles',' puzzles'):tr('nichts mehr','nothing more'))(fadeLeftToday())+'</b></div><div><small>'+tr('Gesamtpunktzahl','All-time score')+'</small><b>'+fadeTotal()+tr(' verblasst',' faded')+'</b></div></div>'+dayDiagHtml();
   if(open){ const f=deckFirsts(), last=f.slice(-DA_MIN), isClean=e=>e.ok&&!e.hint&&!e.reveal&&!e.skip&&(e.rho==null||e.rho<=1), isOk=e=>e.ok&&!e.reveal&&!e.skip;
@@ -1145,7 +1160,7 @@ function stackRender(){ const box=$('stackBox'); if(!box) return; const on=LEVEL
     const motifs=Object.entries(left).sort((a,b)=>b[1]-a[1]);
     if(motifs.length) html+='<div class="srow" style="border-bottom:0"><span>'+tr('Übrige Motive','Motifs left')+'</span></div><div class="schips">'+motifs.slice(0,4).map(([t,k])=>'<span>'+motifName(t)+' · '+k+'</span>').join('')+(motifs.length>4?'<span>+ '+(motifs.length-4)+tr(' weitere',' more')+'</span>':'')+'</div>';
     const days=new Set((prog.events||[]).slice(d.ev0||0).filter(e=>e.mode==='arts'&&d.ids.includes(e.id)).map(e=>e.d)).size||1, rate=c.faded/days;
-    html+='<div class="srow"><span>'+tr('Prognose','Forecast')+'</span>'+(c.faded&&days>=3?'<span>'+tr('leer in etwa ','empty in about ')+Math.max(1,Math.round(rest/rate))+tr(' Tagen',' days')+' <em>'+(Math.round(rate*10)/10)+tr(' verblasst pro Tag',' faded per day')+'</em></span>':'<em>'+tr('ab dem 3. Trainingstag mit diesem Stapel','from day 3 with this stack')+'</em>')+'</div>'+mt+'</div>'; }
+    html+='<div class="srow"><span>'+tr('Prognose','Forecast')+'</span>'+(c.faded&&days>=3?'<span>'+tr('Nachschub in etwa ','refill in about ')+Math.max(1,Math.round(Math.max(1,rest-DECK_REFILL)/rate))+tr(' Tagen',' days')+' <em>'+(Math.round(rate*10)/10)+tr(' verblasst pro Tag',' faded per day')+'</em></span>':'<em>'+tr('ab dem 3. Trainingstag mit diesem Stapel','from day 3 with this stack')+'</em>')+'</div>'+mt+'</div>'; }
   box.innerHTML=html; $('sbHead').onclick=sbToggle; }
 function pick(){
   const mode=$('mode').value;
