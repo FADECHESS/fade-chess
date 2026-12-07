@@ -862,20 +862,28 @@ function artsPick(){ revDay(); blitzCheck(); if(!mini&&prog.blitzDue&&mgCool()) 
   if(mini){ if(cur && !solved && cur.id===mini.ids[mini.i] && mini.shown===mini.i) mini.i++;   // „Weiter“ ohne Lösen überspringt das Puzzle
     while(mini.i<mini.ids.length){ const p=puzzles.find(x=>x.id===mini.ids[mini.i]); if(p){ mini.shown=mini.i; queueKind=mini.icon+' '+mini.label+' · '+(mini.i+1)+'/'+mini.ids.length; return p; } mini.i++; }
     mgFinish(); }
-  const list=artsList(); if(!list.length){ queueKind='Adaptiv · keine Taktik-Puzzles im Filter'; return null; }
+  deckTopUp(); const list=artsList(); if(!list.length){ queueKind='Adaptiv · keine Taktik-Puzzles im Filter'; return null; }
   const {st,n}=artsState(); const rnd=a=>a[Math.floor(Math.random()*a.length)]; const notCur=a=>{ const q=a.filter(p=>!cur||p.id!==cur.id); return q.length?q:a; };
   const fresh=list.filter(p=>!st[p.id]); const live=list.filter(p=>st[p.id]&&!st[p.id].ret);
   let best=-Infinity, top=[]; for(const p of live){ const v=artsPrio(st[p.id],n); if(v>best+1e-9){ best=v; top=[p]; } else if(Math.abs(v-best)<=1e-9) top.push(p); }
   const why=p=>{ const s=st[p.id]; return 'Adaptiv · Wiederholung – zuletzt '+(!s.ok?'falsch':s.hint?'mit Tipp':s.rho<=1?'schnell':'langsam')+', vor '+(n-s.last)+' Puzzles'; };
-  // Reihenfolge nach Tagesnutzen (nur im Stapel): 1. fällige Fehler-Wiederholungen, 2. was heute verblassen kann, 3. was sich heute für morgen vorbereiten lässt, danach wie bisher (übrige Wiederholungen, Neues)
+  // Reihenfolge im Stapel: 1. fällige Fehler-Wiederholungen, dann ein Rhythmus aus „kann heute verblassen“ (F), „Vorarbeit für morgen“ (P) und Neuem (N).
+  // Zyklus F F P … N: je mehr Puzzles im Umlauf, desto seltener der Platz für Neues (bis 40: jeder 4., bis 60: jeder 6., sonst jeder 8.). Leere Gruppe → Platz geht an die nächste.
+  // Sind F und P für heute erledigt, kommen nur noch neue Puzzles; übrige Wiederholungen erst, wenn nichts Neues mehr da ist.
+  const newPick=()=>{ if(!fresh.length||!LEVELS) return null; const R=plRating(); let win=fresh.filter(p=>p.rating>=R-300&&p.rating<=R-100); if(!win.length) win=fresh.slice().sort((a,b)=>Math.abs(a.rating-(R-200))-Math.abs(b.rating-(R-200))).slice(0,40); const dv=win.filter(p=>(p.theme||'')!==lastTheme); queueKind=prog.deck?tr('Stapel '+prog.deck.n+' · neues Puzzle','Stack '+prog.deck.n+' · new puzzle'):tr('Einstufung · neues Puzzle auf deinem Niveau','Calibrating · new puzzle at your level'); return rnd(notCur(dv.length?dv:win)); };
   if(prog.deck){ const td=today(), seenTd=new Set(), ev=prog.events||[]; for(let i=ev.length-1;i>=0&&ev[i].d===td;i--) if(ev[i].mode==='arts') seenTd.add(ev[i].id);
     const pr=p=>artsPrio(st[p.id],n), bestOf=a=>{ let b=-Infinity, t=[]; for(const p of a){ const v=pr(p); if(v>b+1e-9){ b=v; t=[p]; } else if(Math.abs(v-b)<=1e-9) t.push(p); } return rnd(notCur(t)); };
     const errDue=live.filter(p=>{ const s=st[p.id]; return (!s.ok||s.hint)&&pr(p)>=ARTS.NEW; }); if(errDue.length){ const p=bestOf(errDue); queueKind=why(p); return p; }
     const elig=p=>{ const s=st[p.id], v=pr(p); return s.day!==td && v>=0 && (!seenTd.has(p.id)||v>=ARTS.NEW); };   // heute schon versucht: erst wieder, wenn es ohnehin fällig ist
-    const fd=live.filter(p=>st[p.id].streak>=ARTS.RET-1&&elig(p)); if(fd.length){ const p=bestOf(fd); queueKind=tr('Stapel · kann heute verblassen (noch ','Stack · can fade today (')+fd.length+tr(')',' left)'); return p; }
-    const pp=live.filter(p=>st[p.id].streak===ARTS.RET-2&&elig(p)); if(pp.length){ const p=bestOf(pp); queueKind=tr('Stapel · Vorarbeit für morgen (noch ','Stack · groundwork for tomorrow (')+pp.length+tr(')',' left)'); return p; } }
+    const fd=live.filter(p=>st[p.id].streak>=ARTS.RET-1&&elig(p)), pp=live.filter(p=>st[p.id].streak===ARTS.RET-2&&elig(p));
+    const per=deckPeriod(live.length), k=(prog.slotI||0)%per; prog.slotI=(prog.slotI||0)+1;
+    const want=k===per-1?'N':(k%3===2?'P':'F'), order=want==='N'?['N','F','P']:want==='P'?['P','F','N']:['F','P','N'];
+    for(const g of order){
+      if(g==='F'&&fd.length){ const p=bestOf(fd); queueKind=tr('Stapel · kann heute verblassen (noch ','Stack · can fade today (')+fd.length+tr(')',' left)'); return p; }
+      if(g==='P'&&pp.length){ const p=bestOf(pp); queueKind=tr('Stapel · Vorarbeit für morgen (noch ','Stack · groundwork for tomorrow (')+pp.length+tr(')',' left)'); return p; }
+      if(g==='N'){ const p=newPick(); if(p) return p; } } }
   if(top.length && best>=ARTS.NEW){ const p=rnd(notCur(top)); queueKind=why(p); return p; }
-  if(fresh.length && LEVELS && !(prog.deck && live.length>=DECK_WIP)){ const R=plRating(); let win=fresh.filter(p=>p.rating>=R-300&&p.rating<=R-100); if(!win.length) win=fresh.slice().sort((a,b)=>Math.abs(a.rating-(R-200))-Math.abs(b.rating-(R-200))).slice(0,40); const dv=win.filter(p=>(p.theme||'')!==lastTheme); queueKind=prog.deck?'Stapel '+prog.deck.n+' · neues Puzzle':'Einstufung · neues Puzzle auf deiner Stufe'; return rnd(notCur(dv.length?dv:win)); }
+  { const p=newPick(); if(p) return p; }
   if(fresh.length){ const diff=fresh.filter(p=>(p.theme||'')!==lastTheme); queueKind='Adaptiv · neu ('+fresh.length+' von '+list.length+' noch ungesehen)'; return rnd(notCur(diff.length?diff:fresh)); }
   if(top.length && best>0){ const p=rnd(notCur(top)); queueKind=why(p); return p; }
   if(live.length){ const p=rnd(notCur(live)); queueKind=why(p); return p; }
@@ -976,7 +984,20 @@ function mtStatsHtml(){ const me=mtEvents(), cl=e=>e.ok&&!e.hint&&!e.reveal, per
 // Solange das Puzzle-Rating sich noch bewegt, wird eingestuft. Sobald das 95-%-Intervall schmal genug ist und das Rating stagniert,
 // entsteht ein fester Stapel. Gleitender Nachschub: Sobald nur noch ein Drittel offen ist (DECK_REFILL), gilt der Stapel als geschafft – die offenen Puzzles
 // wandern in den nächsten Stapel, der mit neuen auf dem aktuellen Niveau aufgefüllt wird (ohne Neueinstufung). Hartnäckige gehen in den Blunder Pile.
-const DECK_N=150, DECK_REFILL=Math.round(DECK_N/3), DECK_WIP=25, DECK_LEECH=5, CAL_MIN=30, CAL_RD=75, CAL_FLAT=80, CAL_LOOK=20, RD_START=350, RD_REDO=150;
+const DECK_N=150, DECK_REFILL=Math.round(DECK_N/3), DECK_BUF=10, DECK_WIP=25, DECK_LEECH=5, CAL_MIN=30, CAL_RD=75, CAL_FLAT=80, CAL_LOOK=20, RD_START=350, RD_REDO=150;
+function deckPeriod(live){ return live<=40?4:live<=60?6:8; }
+// Nachfüllen nach und nach: nach dem 100er-Meilenstein immer nur ein kleiner Puffer ungesehener Puzzles (DECK_BUF), bis wieder DECK_N offen sind
+function deckTopUp(){ if(!LEVELS||!prog.deck||!prog.deck.fill) return; const d=prog.deck, {st}=artsState(), left=deckLeft();
+  if(left>=DECK_N){ d.fill=false; saveProg(); return; }
+  const unseen=d.ids.filter(id=>!st[id]).length; if(unseen>=DECK_BUF) return;
+  const R=plRating(), have=new Set(d.ids), seen=new Set((prog.events||[]).map(e=>e.id)), used=new Set(prog.deckUsed||[]);
+  const base=puzzles.filter(p=>p.src==='band'&&!seen.has(p.id)&&!used.has(p.id)&&!have.has(p.id)); let lo=R-250, hi=R-50, pool=[];
+  for(let w=0; w<4; w++){ pool=base.filter(p=>p.rating>=lo&&p.rating<=hi); if(pool.length>=DECK_BUF*3) break; lo-=100; hi+=50; }
+  const k=Math.min(DECK_BUF-unseen, DECK_N-left); if(!pool.length||k<=0) return;
+  for(let i=pool.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [pool[i],pool[j]]=[pool[j],pool[i]]; }
+  const add=[], th={}; for(const p of pool){ if(add.length>=k) break; const t=p.theme||''; if(th[t]) continue; th[t]=1; add.push(p); } for(const p of pool){ if(add.length>=k) break; if(!add.includes(p)) add.push(p); }
+  prog.bands=prog.bands||[]; for(const p of add){ d.ids.push(p.id); const b=bandOf(p.rating); if(!prog.bands.includes(b)) prog.bands.push(b); }
+  saveProg(); }
 function rdNow(){ return prog.rd||RD_START; }
 function ciHalf(){ return Math.round(1.96*rdNow()); }
 function rdUpdate(R, r, S){ const q=Math.LN10/400, g=1/Math.sqrt(1+3*q*q*80*80/(Math.PI*Math.PI)); const E=1/(1+Math.pow(10,-g*(R-r)/400));
@@ -987,13 +1008,13 @@ function deckLeeches(){ if(!prog.deck) return new Set(); const ids=new Set(prog.
   for(const e of (prog.events||[]).slice(prog.deck.ev0||0)) if(e.mode==='arts'&&ids.has(e.id)&&(!e.ok||e.reveal)&&!e.skip) bad[e.id]=(bad[e.id]||0)+1;
   return new Set(Object.keys(bad).filter(id=>bad[id]>=DECK_LEECH)); }
 function deckLeft(){ if(!prog.deck) return 0; const {st}=artsState(), lc=deckLeeches(); return prog.deck.ids.filter(id=>!(st[id]&&st[id].ret)&&!lc.has(id)).length; }
-function deckMake(Rb, carry, note){ const R=Rb||plRating(), keep=(carry||[]).slice(0,DECK_N), seen=new Set((prog.events||[]).map(e=>e.id)), used=new Set(prog.deckUsed||[]);
+function deckMake(Rb, carry, note, addMax){ const R=Rb||plRating(), keep=(carry||[]).slice(0,DECK_N), seen=new Set((prog.events||[]).map(e=>e.id)), used=new Set(prog.deckUsed||[]);
   const base=puzzles.filter(p=>p.src==='band'&&!seen.has(p.id)&&!used.has(p.id)); let lo=R-250, hi=R-50, pool=[];
   for(let w=0; w<4; w++){ pool=base.filter(p=>p.rating>=lo&&p.rating<=hi); if(pool.length>=DECK_N*1.5) break; lo-=100; hi+=50; }
-  const need=DECK_N-keep.length; if(pool.length<need/2) return false;
+  const need=Math.min(DECK_N-keep.length, addMax??Infinity), goal=keep.length+need; if(pool.length<need/2) return false;
   for(let i=pool.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [pool[i],pool[j]]=[pool[j],pool[i]]; }
-  const cap=Math.ceil(DECK_N/6), per={}, ids=keep.slice(); for(const p of pool){ const t=p.theme||''; if((per[t]||0)>=cap) continue; per[t]=(per[t]||0)+1; ids.push(p.id); if(ids.length>=DECK_N) break; }
-  for(const p of pool){ if(ids.length>=DECK_N) break; if(!ids.includes(p.id)) ids.push(p.id); }
+  const cap=Math.ceil(DECK_N/6), per={}, ids=keep.slice(); for(const p of pool){ if(ids.length>=goal) break; const t=p.theme||''; if((per[t]||0)>=cap) continue; per[t]=(per[t]||0)+1; ids.push(p.id); }
+  for(const p of pool){ if(ids.length>=goal) break; if(!ids.includes(p.id)) ids.push(p.id); }
   prog.deck={n:(prog.decks||[]).length+1, ids, made:today(), R:Math.round(R), ci:ciHalf(), ev0:(prog.events||[]).length};
   prog.bands=prog.bands||[]; for(const id of ids){ const p=puzzles.find(x=>x.id===id); const b=bandOf(p.rating); if(!prog.bands.includes(b)) prog.bands.push(b); }
   saveProg(); const msg=note||('Einstufung fertig: etwa '+Math.round(R)+' ± '+prog.deck.ci+'. Dein Stapel '+prog.deck.n+' mit '+ids.length+' Puzzles ist bereit.'); toast(msg); setMsg('Neuer Stapel',msg); fireworks(2,3); return true; }
@@ -1004,13 +1025,14 @@ function deckRoll(){ const d=prog.deck, {st}=artsState(), lc=deckLeeches();
   const used0=prog.deckUsed, decks0=(prog.decks||[]).slice(); prog.decks=prog.decks||[];
   prog.decks.push({n:d.n, size:d.ids.length, made:d.made, done:today(), attempts:ev.length, stuck:lc.size, R0:d.R, R1:plRating(), rolled:carry.length});
   prog.deckUsed=(prog.deckUsed||[]).concat(d.ids.filter(id=>!carry.includes(id))); const ids=faded.slice(0,EXAM_LEN);
-  let msg='Stapel '+d.n+' zu zwei Dritteln verblasst! '+ev.length+' Versuche'+(lc.size?', '+lc.size+' hartnäckige Puzzles im Blunder Pile':'')+'. Stapel '+((prog.decks||[]).length+1)+' übernimmt deine '+carry.length+' offenen Puzzles und füllt mit neuen auf deinem Niveau auf.'; if(ids.length>=3) msg+=' Zuerst die Abschlussprüfung: '+ids.length+' verblasste Puzzles aus diesem Stapel.';
+  let msg='Stapel '+d.n+' zu zwei Dritteln verblasst! '+ev.length+' Versuche'+(lc.size?', '+lc.size+' hartnäckige Puzzles im Blunder Pile':'')+'. Stapel '+((prog.decks||[]).length+1)+' übernimmt deine '+carry.length+' offenen Puzzles und füllt nach und nach mit neuen auf deinem Niveau auf, bis wieder '+DECK_N+' offen sind.'; if(ids.length>=3) msg+=' Zuerst die Abschlussprüfung: '+ids.length+' verblasste Puzzles aus diesem Stapel.';
   if(mini&&ids.length>=3) mgStop(''); prog.deck=null;
-  if(!deckMake(plRating(), carry, msg)){ prog.deck=d; prog.decks=decks0; prog.deckUsed=used0; d.noRoll=ev.length; saveProg(); return false; }   // kein passender Nachschub geladen: alter Stapel läuft weiter, später neuer Versuch
+  if(!deckMake(plRating(), carry, msg, DECK_BUF)){ prog.deck=d; prog.decks=decks0; prog.deckUsed=used0; d.noRoll=ev.length; saveProg(); return false; }   // kein passender Nachschub geladen: alter Stapel läuft weiter, später neuer Versuch
+  prog.deck.fill=true; saveProg();
   if(ids.length>=3){ mini={key:'x:exam', exam:d.n, label:'Abschlussprüfung · Stapel '+d.n, icon:'🎓', ids, i:0, res:[]}; mgUI(); }
   fireworks(6,8); stackQuote('done'); return true; }
 function deckCheck(){ if(!LEVELS||!prog.deck) return; const left=deckLeft();
-  if(left>0){ const d=prog.deck; if(left<=DECK_REFILL&&!(d.noRoll&&(prog.events||[]).length-(d.ev0||0)<d.noRoll+20)) deckRoll(); return; }
+  if(left>0){ const d=prog.deck; if(left<=DECK_REFILL&&!d.fill&&!(d.noRoll&&(prog.events||[]).length-(d.ev0||0)<d.noRoll+20)) deckRoll(); return; }
   const d=prog.deck, lc=deckLeeches();
   const ev=(prog.events||[]).slice(d.ev0||0).filter(e=>e.mode==='arts'&&d.ids.includes(e.id));
   prog.decks=prog.decks||[]; prog.decks.push({n:d.n, size:d.ids.length, made:d.made, done:today(), attempts:ev.length, stuck:lc.size, R0:d.R, R1:plRating()});
@@ -1020,7 +1042,7 @@ function deckCheck(){ if(!LEVELS||!prog.deck) return; const left=deckLeft();
   let msg='Stapel '+d.n+' geschafft! '+ev.length+' Versuche'+(lc.size?', '+lc.size+' hartnäckige Puzzles im Blunder Pile':'')+'. Kurze Neueinstufung, dann kommt der nächste Stapel.';
   if(mini&&mini.exam) msg+=' Zuerst die Abschlussprüfung: '+mini.ids.length+' Puzzles aus diesem Stapel.'; toast(msg); setMsg('Stapel geschafft',msg); fireworks(6,8); stackQuote('done'); }
 function deckHud(){ if(!LEVELS) return ''; if(prog.deck){ const {st}=artsState(); const live=prog.deck.ids.filter(id=>st[id]&&!st[id].ret).length;
-    return 'Stapel '+prog.deck.n+': noch '+deckLeft()+' von '+prog.deck.ids.length+' (Nachschub bei '+DECK_REFILL+') · '+(live>=DECK_WIP?'Wiederholungen haben Vorrang vor neuen Puzzles · ':''); }
+    return 'Stapel '+prog.deck.n+': noch '+deckLeft()+' von '+prog.deck.ids.length+' (Nachschub bei '+DECK_REFILL+') · '+(prog.deck.fill?tr('füllt sich nach und nach auf '+DECK_N+' · ','filling up to '+DECK_N+' bit by bit · '):''); }
   return 'Einstufung: '+plRating()+' ± '+ciHalf()+' · '+Math.min(prog.calibN||0,CAL_MIN)+'/'+CAL_MIN+' · '; }
 // ---------- Überspringen im Adaptiv-Modus: erlaubt, aber es zählt als Fehlversuch und wird als Ausweichen sichtbar ----------
 let shownT=0;
