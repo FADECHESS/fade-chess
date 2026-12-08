@@ -35,6 +35,29 @@ Stats              Accuracy and speed per motif, a training diary, and an
                    export you can hand to an AI to discuss your training.
 
 
+How Adaptive picks the next puzzle
+----------------------------------
+After calibration the player works on a stack of 150 puzzles at their level.
+A puzzle fades after clean solves at target speed on 3 different days.
+
+Order inside the stack:
+  1. Mistakes that are due again always come first.
+  2. Then a rhythm of three kinds of puzzle:
+       - "can fade today"          one clean day missing
+       - "groundwork for tomorrow" solved cleanly today, it can fade tomorrow
+       - new puzzles
+     The pattern is fade, fade, groundwork, ... and every few puzzles a new
+     one: every 4th with up to 40 puzzles in rotation, every 6th up to 60,
+     every 8th above that. An empty kind passes its place to the next.
+  3. Once nothing more can fade or be prepared today, only new puzzles come.
+     Other repeats (e.g. correct but slow) come when no new puzzle is left.
+
+Refill: when 100 puzzles of a stack have faded, there is a final exam, and
+the open puzzles move into the next stack. It then fills up bit by bit: about
+10 unseen puzzles are kept ready, and more are added as they are used, until
+150 are open again. On a day with a lot of time the stack fills faster.
+
+
 Beginner course
 ---------------
 For people who know the rules but have never solved puzzles. The help is
