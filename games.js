@@ -83,7 +83,19 @@ async function analyse(g, eng, ctl, onStep){ const n=g.moves.length, from=Math.m
   const out=[];
   for(const c of cands.slice(0,OG.PER_GAME+3)){ if(out.length>=OG.PER_GAME) break;                 // one puzzle per mistake: the first kind that gives a sound puzzle
     for(const t of c.kinds){ if(ctl.stop) return null; const p=await build(g,{t, k:c.k, at:t==='ownPunish'?c.k+1:c.k, loss:c.loss, ea:E[c.k], eb:E[c.k+1]},eng); if(p){ out.push(p); break; } } }
-  return out; }
+  // for the "Safe?" drill: a few moves of yours from this game that were fine (no loss, game still open), confirmed with a deeper look.
+  // Preferred are moves that look risky – captures and moves onto a square the opponent attacks – so that "safe" cannot be guessed from the look of the move.
+  const sf=[]; try{ const pool=[];
+    for(let k=Math.max(from,SF.FROM_PLY);k<to;k++){ if(((k%2===0)?'w':'b')!==g.color) continue; const a=E[k], b=E[k+1]; if(!a||!a.a||!b) continue; const before=val(a.a);
+      if(Math.abs(before)>SF.OPEN || before+top(b)>SF.LOSS1 || cands.some(c=>Math.abs(c.k-k)<2)) continue;
+      const q=new State(g.fens[k]).p, u=g.moves[k]; if(!legalU(q,u)) continue; const np=applyMove(q,u), t=sqIdx(u.slice(2,4)); let hit=false;
+      for(let i=0;i<64&&!hit;i++){ const c=np.b[i]; if(c&&isWhite(c)===(np.turn==='w')&&legalTargets(np,i).includes(t)) hit=true; }
+      pool.push({k, before, s:(hit?2:0)+(q.b[t]?1:0)+Math.random()}); }
+    pool.sort((x,y)=>y.s-x.s);
+    for(const c of pool.slice(0,SF.PER_GAME+2)){ if(sf.length>=SF.PER_GAME) break; if(ctl.stop) return null; const r=await eng.eval(g.fens[c.k+1],SF.NODES); if(c.before+top(r)>SF.LOSS2) continue;
+      sf.push({f:g.fens[c.k], m:g.moves[c.k], mv:Math.floor(c.k/2)+1, opp:g.opp, date:g.date, ts:g.ts||0}); }
+  }catch(e){}
+  out.sf=sf; return out; }
 async function build(g,c,eng){ const fen=g.fens[c.at]; const r=await eng.eval(fen,Math.round(OG.N2*1.6),5); if(!r.a||r.all.length<2) return null; const va=val(r.a);
   // accepted = the best move and anything practically as good; a puzzle needs at most three of them and a clear drop to the next move
  
@@ -141,6 +153,7 @@ async function process(games, auto){ if(run) return; if(!games.length){ if(!auto
         info(T('Partie ','Game ')+(done+1)+'/'+games.length+T(' gegen ',' vs ')+g.opp+' · '+T('Stellung ','position ')+i+'/'+n+' · '+found+T(' Puzzles bisher',' puzzles so far')); });
       if(res===null) break; const ids=new Set(puzzles.map(p=>p.id));
       for(const p of res) if(!ids.has(p.id)){ puzzles.push(p); ids.add(p.id); found++; kinds[p.theme]++; }
+      if(res.sf&&res.sf.length){ const o=own(); o.sf=(o.sf||[]).concat(res.sf); if(o.sf.length>SF.KEEP) o.sf.splice(0,o.sf.length-SF.KEEP); }
       const o=own(); o.seen[g.id]=1; o.games=(o.games||0)+1; o.maxTs=Math.max(o.maxTs||0,g.ts||0); done++; savePuzzles(); saveProg(); }
     { const o=own(), k=Object.keys(o.seen); if(k.length>1500){ for(const x of k.slice(0,k.length-1500)) delete o.seen[x]; saveProg(); } }
     $('ogBar').style.width='100%';
@@ -407,7 +420,7 @@ function build_ui(){ const sets=$('tab-sets'); if(!sets||$('ownPanel')) return; 
   $('ogFile').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ $('ogPgn').value=String(r.result).slice(0,3000000); }; r.readAsText(f); };
   $('ogTrain').onclick=()=>{ $('mode').value='own'; $('mode').onchange(); goTab('train'); window.scrollTo({top:0}); };
   $('ogClear').onclick=()=>{ const b=$('ogClear'); if(!b.dataset.c){ b.dataset.c='1'; b.textContent=T('Wirklich löschen? (nochmal tippen)','Really delete? (tap again)'); setTimeout(()=>{ delete b.dataset.c; b.textContent=T('Alle Puzzles aus meinen Partien löschen','Delete all puzzles from my games'); },3000); return; }
-    delete b.dataset.c; const was=cur&&cur.src==='own'; puzzles=puzzles.filter(p=>p.src!=='own'); const o=own(); o.seen={}; o.st={}; o.games=0; savePuzzles(); saveProg(); panelSync(); renderSets(); info(T('Gelöscht.','Deleted.')); if(was||$('mode').value==='own') load(pick()); };
+    delete b.dataset.c; const was=cur&&cur.src==='own'; puzzles=puzzles.filter(p=>p.src!=='own'); const o=own(); o.seen={}; o.st={}; o.games=0; o.sf=[]; savePuzzles(); saveProg(); panelSync(); renderSets(); info(T('Gelöscht.','Deleted.')); if(was||$('mode').value==='own'||$('mode').value==='safe') load(pick()); };
   const hud=$('missHud'); if(hud) hud.insertAdjacentHTML('afterend','<div class="hud hidden" id="ownHud"><div class="row" style="margin-top:0"><button class="b" id="ownVOpen"></button><button class="b" id="ownVEarly"></button><button class="b" id="ownVDone"></button></div><div class="note" id="ownInfo" style="margin-top:8px"></div><div class="row"><button class="b" id="ownGo">'+T('Partien auswerten','Analyse games')+'</button></div></div>');
   const view=v=>{ const o=own(); if((o.view||'open')===v) return; o.view=v; saveProg(); prog.resume=null; renderHud(); load(pick()); };
   if($('ownVOpen')){ $('ownVOpen').onclick=()=>view('open'); $('ownVEarly').onclick=()=>view('early'); $('ownVDone').onclick=()=>view('done'); }
@@ -417,8 +430,102 @@ function build_ui(){ const sets=$('tab-sets'); if(!sets||$('ownPanel')) return; 
 build_ui(); modeNote(); renderHud();
 if(settings.mode==='own' && $('mode').value!=='own' && [...$('mode').options].some(x=>x.value==='own')) $('mode').value='own';
 if($('mode').value==='own'){ modeNote(); renderHud(); if(!cur || cur.src!=='own'){ if(typeof resumeOrPick==='function' && prog.resume && prog.resume.mode==='own') resumeOrPick(); else load(pick()); } }
+
+// ---------- "Safe?" – a blunder-check drill on positions from your own games ----------
+// One position, one planned move, one question: is the move safe? About half of the moves are real blunders from your games,
+// the other half are fine, so nothing in the task says that there is a tactic – as in a game.
+//   unsafe: your own blunders (the move you played in an "ownPunish" position)
+//   safe:   the engine's best move in the same or another mistake position, and moves of yours that were fine (stored with newly analysed games)
+const SF={MIN:3, KEEP:150, PER_GAME:2, NODES:500000, FROM_PLY:14, OPEN:0.6, LOSS1:0.04, LOSS2:0.08};
+function sfState(){ const s=prog.safe||(prog.safe={}); s.st=s.st||{}; s.log=s.log||[]; return s; }
+let sfCache=null, sfKey='', sfCur=null, sfDone=false, sfT0=0; const sfRun=[], sfLast=[];
+function sfItems(){ const o=own(), list=ownList(), key=list.length+'/'+(o.sf||[]).length+'/'+(list.length?list[list.length-1].id:''); if(sfCache&&sfKey===key) return sfCache;
+  const out=[], ids=new Set(), add=x=>{ if(!ids.has(x.id)){ ids.add(x.id); out.push(x); } }, wv=v=>v?(v.m!=null?(v.m>0?1:-1):wc(v.c)):null;
+  for(const p of list){ try{ const w=p.own, S0=new State(p.fen); if(!w||!p.moves[1]||!legalU(S0.p,p.moves[0])) continue;
+      if(p.theme==='ownPunish'){ add({id:'u'+p.id, fen:p.fen, mv:p.moves[0], safe:false, p});
+        const v=wv(w.e0); if(w.bu&&w.bu!==p.moves[0]&&legalU(S0.p,w.bu)&&v!=null&&v>=-0.3) add({id:'b'+p.id, fen:p.fen, mv:w.bu, safe:true, kind:'b', p}); }
+      else { const P=S0.clone().step(p.moves[0]), v=wv(w.e1); if(legalU(P.p,p.moves[1])&&v!=null&&v>=-0.3) add({id:'s'+p.id, fen:P.fen(), mv:p.moves[1], safe:true, kind:'s', p}); }
+    }catch(e){} }
+  for(const x of (o.sf||[])){ try{ if(legalU(new State(x.f).p,x.m)) add({id:'f'+hash(x.f+' '+x.m), fen:x.f, mv:x.m, safe:true, kind:'f', g:x}); }catch(e){} }
+  sfCache=out; sfKey=key; return out; }
+function sfPick(){ const all=sfItems(), st=sfState().st, U=all.filter(x=>!x.safe), S=all.filter(x=>x.safe); if(U.length<SF.MIN||S.length<SF.MIN) return null;
+  let safe=Math.random()<0.5; const l=sfRun.slice(-3); if(l.length===3&&l[0]===l[1]&&l[1]===l[2]) safe=!l[0];         // never more than three of one kind in a row
+  const cls=safe?S:U, keep=sfLast.slice(-Math.min(8,Math.max(0,cls.length-2))), pool=cls.filter(x=>!keep.includes(x.id)&&(!sfCur||(x.id!==sfCur.id&&x.fen!==sfCur.fen))), src=pool.length?pool:cls, td=today();   // nothing from the last few picks again, as far as the pool allows
+  // answered wrongly last time (on an earlier day) comes first, then the least-seen, then the longest-unseen
+  const rank=src.map(x=>{ const s=st[x.id]; return [s&&s.bad&&s.d!==td?-1:(s?s.n:0), s?(s.t||0):0, Math.random(), x]; }).sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]);
+  const top=rank.slice(0,Math.min(6,rank.length)), x=top[Math.floor(Math.random()*top.length)][3]; sfRun.push(safe); if(sfRun.length>6) sfRun.shift(); sfLast.push(x.id); if(sfLast.length>8) sfLast.shift(); return x; }
+function sfArrow(u){ let el=$('sfArrow'); if(el) el.remove(); if(!u) return; const NS='http://www.w3.org/2000/svg', xy=q=>{ const i=sqIdx(q), k=orient==='w'?i:63-i; return [k%8+.5, Math.floor(k/8)+.5]; };
+  const a=xy(u.slice(0,2)), b=xy(u.slice(2,4)), dx=b[0]-a[0], dy=b[1]-a[1], d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d, e=[b[0]-ux*.34, b[1]-uy*.34], s=[a[0]+ux*.28, a[1]+uy*.28];
+  el=document.createElementNS(NS,'svg'); el.id='sfArrow'; el.setAttribute('viewBox','0 0 8 8'); el.setAttribute('aria-hidden','true'); el.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:4';
+  el.innerHTML='<g fill="#ffb020" stroke="#ffb020" opacity=".9"><line x1="'+s[0]+'" y1="'+s[1]+'" x2="'+e[0]+'" y2="'+e[1]+'" stroke-width=".17" stroke-linecap="round"/>'
+    +'<polygon stroke="none" points="'+[[b[0]-ux*.06,b[1]-uy*.06],[e[0]-uy*.24,e[1]+ux*.24],[e[0]+uy*.24,e[1]-ux*.24]].map(p=>p[0].toFixed(3)+','+p[1].toFixed(3)).join(' ')+'"/></g>';
+  boardEl.parentElement.appendChild(el); }
+function sfUi(on){ const tab=$('tab-train'); if(!tab) return; if(on&&!$('sfCss')){ const css=document.createElement('style'); css.id='sfCss';
+    css.textContent='#tab-train.sfOn #btnHint,#tab-train.sfOn #btnSolution,#tab-train.sfOn #btnRetry,#tab-train.sfOn #btnMiss,#tab-train.sfOn #btnSpr,#tab-train.sfOn #btnWow,#tab-train.sfOn #btnAsk,#tab-train.sfOn #btnPause,#tab-train.sfOn #calibRow,#tab-train.sfOn #gradeRow,#tab-train.sfOn #replay,#tab-train.sfOn #studyPanel,#tab-train.sfOn #levelInfo{display:none!important}'
+      +'#sfRow button{flex:1;padding:13px 10px;font-size:16px;font-weight:600}#sfSafe{border-color:#2bd6a0}#sfBad{border-color:#ff7a59}#sfRow button:disabled{opacity:.45}'; document.head.appendChild(css); }
+  if(on&&!$('sfRow')){ const st=document.querySelector('#tab-train .status'); if(st){ st.insertAdjacentHTML('afterend','<div class="row hidden" id="sfRow"><button class="b" id="sfSafe">✅ '+T('Sicher','Safe')+'</button><button class="b" id="sfBad">⚠️ '+T('Patzer','Blunder')+'</button></div>');
+      $('sfSafe').onclick=()=>sfAnswer(true); $('sfBad').onclick=()=>sfAnswer(false); } }
+  const was=tab.classList.contains('sfOn'); tab.classList.toggle('sfOn',!!on); const r=$('sfRow'); if(r&&!on) r.classList.add('hidden'); if(!on){ sfArrow(null); sfCur=null; if(was){ $('meta').innerHTML=''; sfBox(''); } } }
+function sfBtns(on){ for(const id of ['sfSafe','sfBad']){ const b=$(id); if(b) b.disabled=!on; } const r=$('sfRow'); if(r) r.classList.toggle('hidden',!on); }
+function sfBox(h){ whyShow(null); const el=$('ownWhy'); if(el){ el.innerHTML=h||''; el.classList.toggle('hidden',!h); } }
+function sfTally(day){ const r={u:0,uh:0,s:0,sf:0,n:0}; for(const e of sfState().log){ if(day&&e[0]!==day) continue; r.n++; if(e[1]){ r.s++; if(!e[2]) r.sf++; } else { r.u++; if(!e[2]) r.uh++; } } return r; }
+const sfPct=(a,b)=>b?' ('+Math.round(100*a/b)+' %)':'';
+function sfShow(){ pauseEnd(); ++loadTok; popDrop(); cur=null; solved=true; prog.resume=null; sel=null; lastMove=null; hintSq=null; marks={}; locked=true; $('askBox').classList.add('hidden'); $('btnAsk').disabled=true; $('msg').className='msg'; sfUi(true); sfBox('');
+  const x=sfCur=sfPick(); sfDone=false;
+  if(!x){ if(!pos) pos=parseFEN(START); render(); sfArrow(null); sfBtns(false); $('meta').innerHTML=''; const all=sfItems(), nu=all.filter(i=>!i.safe).length;
+    setMsg(T('Noch zu wenige Stellungen','Not enough positions yet'), ownList().length?T('Für diesen Modus braucht es mindestens '+SF.MIN+' eigene Patzer und '+SF.MIN+' sichere Züge aus deinen Partien (bisher '+nu+' und '+(all.length-nu)+'). Werte im Reiter „Puzzles“ weitere Partien aus.','This mode needs at least '+SF.MIN+' blunders of your own and '+SF.MIN+' safe moves from your games (so far '+nu+' and '+(all.length-nu)+'). Analyse more games in the Puzzles tab.')
+      :T('Im Reiter „Puzzles“ unter „Meine Partien“ holst du deine Partien. Aus deinen echten Patzern und aus sicheren Zügen entsteht dann diese Übung.','In the Puzzles tab, under "My games", fetch your games. This drill is then built from your real blunders and from safe moves.')); renderHud(); updateStats(); return; }
+  pos=parseFEN(x.fen); orient=pos.turn; marks={[sqIdx(x.mv.slice(0,2))]:'last',[sqIdx(x.mv.slice(2,4))]:'last'}; render(); sfArrow(x.mv); sfBtns(true);
+  const g=x.p?x.p.own:x.g, S=new State(x.fen), num=(S.p.turn==='w'?S.full+'.':S.full+'…')+sanish(S.p,x.mv); $('turnbox').className='turnbox '+(pos.turn==='w'?'w':'b');
+  setMsg(T('Du willst '+num+' spielen. Ist der Zug sicher?','You want to play '+num+'. Is the move safe?'), T('Geh die Antworten deines Gegners durch: Schachs, Schlagzüge, Drohungen. Erst dann antworten.','Go through your opponent\'s replies: checks, captures, threats. Only then answer.'));
+  $('meta').innerHTML='<span>🛡 '+esc(T('Sicher?','Safe?'))+'</span><span>'+esc(T('Partie gegen ','Game vs ')+(g&&g.opp||'?'))+(g&&g.date?' · '+esc(g.date):'')+(g&&g.mv?' · '+esc(T('Zug ','move ')+g.mv):'')+'</span>';
+  sfT0=now(); renderHud(); updateStats(); }
+async function sfAnswer(saysSafe){ const x=sfCur; if(!x||sfDone) return; sfDone=true; sfBtns(false); const tok=loadTok, secs=Math.max(0,(now()-sfT0)/1000), ok=saysSafe===x.safe;
+  const Z=sfState(), s=Z.st[x.id]||(Z.st[x.id]={n:0,ok:0}); s.n++; if(ok) s.ok++; s.bad=ok?0:1; s.t=Date.now(); s.d=today();
+  Z.log.push([today(), x.safe?1:0, saysSafe?1:0, Math.round(secs*10)/10]); if(Z.log.length>3000) Z.log.splice(0,Z.log.length-3000); saveProg();
+  ok?sndGood():(sndBad(),buzz(60)); $('msg').className='msg '+(ok?'ok':'err'); const t=sfTally(today());
+  setMsg(x.safe?(ok?T('Richtig: Der Zug ist sicher ✓','Correct: the move is safe ✓'):T('Fehlalarm: Der Zug ist sicher','False alarm: the move is safe')):(ok?T('Richtig: Patzer erkannt ✓','Correct: blunder spotted ✓'):T('Übersehen: Das ist ein Patzer','Missed: this is a blunder')),
+    T('Heute: ','Today: ')+t.uh+'/'+t.u+T(' Patzer erkannt',' blunders spotted')+' · '+t.sf+'/'+t.s+T(' Fehlalarme',' false alarms'));
+  const S0=new State(x.fen), num=(S,u)=>(S.p.turn==='w'?S.full+'.':S.full+'…')+sanish(S.p,u), B=v=>'<b>'+esc(v)+'</b>'; let h='';
+  if(!x.safe) h=ownWhy(x.p);
+  else if(x.kind==='f') h='<h3>'+T('Warum sicher','Why it is safe')+'</h3><p>'+B(num(S0,x.mv))+T(' hast du in der Partie gespielt, und der Zug hat nichts verdorben: Die Engine findet danach keine Widerlegung.',' is what you played in the game, and the move spoiled nothing: the engine finds no refutation after it.')+'</p>';
+  else { const o=x.p.own, v=x.kind==='b'?o.e0:o.e1; h='<h3>'+T('Warum sicher','Why it is safe')+'</h3><p>'+B(num(S0,x.mv))+T(' ist laut Engine der beste Zug in dieser Stellung',' is the engine\'s best move in this position')+(v?' – '+esc(evalTxt(v)):'')+'.</p>'
+      +'<p>'+(x.kind==='b'?T('In der Partie hast du hier ','In the game you played ')+B(num(S0,x.p.moves[0]))+T(' gespielt – das war der Patzer.',' here – that was the blunder.'):T('In der Partie hast du stattdessen ','In the game you played ')+B(o.played)+T(' gespielt.',' instead.'))+'</p>'; }
+  sfBox(h); renderHud(); sfArrow(null);
+  const play=async(u,cls)=>{ const from=sqIdx(u.slice(0,2)), to=sqIdx(u.slice(2,4)), pc=pos.b[from]; marks={}; render(); await animateMove(from,to,pc); if(tok!==loadTok) return false; pos=applyMove(pos,u); lastMove=[from,to]; marks={[to]:cls}; render(); sndMove(); return true; };
+  if(!(await play(x.mv, x.safe?'good':'bad'))) return;
+  if(!x.safe){ await new Promise(r=>setTimeout(r,650)); if(tok!==loadTok) return; await play(x.p.moves[1],'bad'); } }
+
+{ const m=$('mode'); if(m&&![...m.options].some(o=>o.value==='safe')){ const o=document.createElement('option'); o.value='safe'; o.textContent=T('🛡 Sicher? (Blunder-Check an Zügen aus deinen Partien)','🛡 Safe? (blunder check on moves from your games)'); const a=[...m.options].find(x=>x.value==='own'); a?a.after(o):m.appendChild(o); } }
+{ const f=pick; pick=function(){ return $('mode').value==='safe' ? null : f(); }; }
+{ const f=load; load=function(p){ if($('mode').value==='safe'){ sfShow(); return; } sfUi(false); f(p); }; }
+if(typeof loadResume==='function'){ const f=loadResume; loadResume=function(p,r){ sfUi(false); return f(p,r); }; }
+{ const hud=$('ownHud')||$('missHud'); if(hud&&!$('safeHud')) hud.insertAdjacentHTML('afterend','<div class="hud hidden" id="safeHud"><div class="note" id="safeInfo"></div></div>'); }
+{ const f=renderHud; renderHud=function(){ f(); const on=$('mode').value==='safe', h=$('safeHud'); if(!h) return; h.classList.toggle('hidden',!on); if(!on) return;
+    const a=sfTally(), d=sfTally(today()), all=sfItems(), nu=all.filter(i=>!i.safe).length;
+    $('safeInfo').textContent=T('Heute ','Today ')+d.n+' · '+T('Patzer erkannt ','blunders spotted ')+d.uh+'/'+d.u+' · '+T('Fehlalarme ','false alarms ')+d.sf+'/'+d.s
+      +(a.n>d.n?' · '+T('insgesamt ','all time ')+a.n+': '+a.uh+'/'+a.u+sfPct(a.uh,a.u)+T(' erkannt, ',' spotted, ')+a.sf+'/'+a.s+sfPct(a.sf,a.s)+T(' Fehlalarme',' false alarms'):'')
+      +' · '+T('Vorrat: ','pool: ')+nu+T(' Patzer, ',' blunders, ')+(all.length-nu)+T(' sichere Züge',' safe moves'); }; }
+{ const f=modeNote; modeNote=function(){ f(); if($('mode').value==='safe') $('modeNote').textContent=T('Der Blunder-Check als Übung: Du siehst eine Stellung aus einer deiner Partien und einen geplanten Zug (Pfeil) und entscheidest nur, ob er sicher ist. Etwa die Hälfte der Züge sind deine echten Patzer aus „Meine Partien“, die andere Hälfte ist in Ordnung – der beste Zug laut Engine oder ein Zug von dir, der nichts verdorben hat. Anders als bei einem Puzzle weißt du also nicht, ob etwas drin ist, genau wie in der Partie. „Sicher“ heißt: Der Gegner hat danach keine klare Widerlegung. Nach deiner Antwort wird der Zug gespielt und bei einem Patzer die Bestrafung gezeigt. Gezählt werden erkannte Patzer und Fehlalarme (sichere Züge, die du für Patzer gehalten hast). Falsch beantwortete Stellungen kommen an einem späteren Tag bevorzugt wieder. Dieser Modus ändert weder dein Puzzle-Rating noch deine Stapel.',
+      'The blunder check as a drill: you see a position from one of your games and a planned move (arrow) and only decide whether it is safe. About half of the moves are your real blunders from "My games", the other half are fine – the engine\'s best move or a move of yours that spoiled nothing. Unlike in a puzzle you do not know whether there is something in the position, just as in a game. "Safe" means: your opponent has no clear refutation afterwards. After your answer the move is played and, for a blunder, the punishment is shown. Counted are blunders spotted and false alarms (safe moves you took for blunders). Positions you answered wrongly come back first on a later day. This mode changes neither your puzzle rating nor your stacks.'); }; }
+{ const anchor=$('ownPrStats'); if(anchor&&!$('safeStats')) anchor.insertAdjacentHTML('afterend','<h2 style="margin-top:14px">🛡 '+T('Sicher? (Blunder-Check)','Safe? (blunder check)')+'</h2><div class="list" id="safeStats"></div>'); }
+{ const f=renderStats; renderStats=function(){ f(); const el=$('safeStats'); if(!el) return; const a=sfTally(), L=sfState().log; if(!a.n){ el.innerHTML='<div><span>'+T('Noch keine Antworten','No answers yet')+'</span><span>–</span></div>'; return; }
+    const secs=L.map(e=>e[3]).sort((x,y)=>x-y), med=secs[Math.floor(secs.length/2)], days=new Set(L.map(e=>e[0])).size;
+    el.innerHTML='<div><span>'+T('Antworten','Answers')+'</span><span>'+a.n+T(' an ',' on ')+days+T(days===1?' Tag':' Tagen',days===1?' day':' days')+' · '+T('Median ','median ')+med+' s</span></div>'
+      +'<div><span>'+T('Patzer erkannt','Blunders spotted')+'</span><span>'+a.uh+'/'+a.u+sfPct(a.uh,a.u)+'</span></div>'
+      +'<div><span>'+T('Fehlalarme (sicherer Zug für Patzer gehalten)','False alarms (safe move taken for a blunder)')+'</span><span>'+a.sf+'/'+a.s+sfPct(a.sf,a.s)+'</span></div>'; }; }
+if(typeof aiExport==='function'){ const f=aiExport; aiExport=function(full){ let t=f(full); const a=sfTally(); if(!a.n) return t; const L=sfState().log, by={};
+    for(const e of L){ const d=by[e[0]]||(by[e[0]]={u:0,uh:0,s:0,sf:0}); if(e[1]){ d.s++; if(!e[2]) d.sf++; } else { d.u++; if(!e[2]) d.uh++; } }
+    const sec='\n## Blunder check (mode "Safe?")\nThe player sees a position from an own game with one planned move and answers only "safe" or "blunder". About half of the moves are the player\'s real blunders, the rest are fine. '
+      +'Hit = a blunder recognised; false alarm = a safe move called a blunder. Unlike puzzles, nothing in the task says that a tactic exists, so this is the closest measure of the blunder check in real games.\n'
+      +'- Answers: '+a.n+' · blunders spotted: '+a.uh+'/'+a.u+sfPct(a.uh,a.u)+' · false alarms: '+a.sf+'/'+a.s+sfPct(a.sf,a.s)+'\n'
+      +'date | blunders shown | spotted | safe moves shown | false alarms\n--- | --- | --- | --- | ---\n'+Object.keys(by).sort().slice(-30).map(d=>d+' | '+by[d].u+' | '+by[d].uh+' | '+by[d].s+' | '+by[d].sf).join('\n')+'\n';
+    const i=t.indexOf('\n## Most-failed puzzles'); return i>=0 ? t.slice(0,i)+sec+t.slice(i) : t+sec; }; }
+if(settings.mode==='safe' && $('mode').value!=='safe') $('mode').value='safe';
+if($('mode').value==='safe'){ modeNote(); renderHud(); load(pick()); }
+
 setTimeout(()=>autoSync(OG.AUTO_LOAD),5000);
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') setTimeout(()=>autoSync(OG.AUTO_BACK),1500); });
 setInterval(()=>autoSync(OG.AUTO_BACK),30*60000);
-window.__og={replay, splitPGN, toGame, gamesFromPGN, State, OG, own, ownList, ownWhy, ownPrin, prinFind, see, capGain, autoSync, fetchChessCom, PR};   // for tests
+window.__og={sfItems, sfPick, sfState, SF, analyse, Engine, replay, splitPGN, toGame, gamesFromPGN, State, OG, own, ownList, ownWhy, ownPrin, prinFind, see, capGain, autoSync, fetchChessCom, PR};   // for tests
 })();

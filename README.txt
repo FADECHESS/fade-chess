@@ -23,6 +23,8 @@ Training modes
                     (see below).
   My games          Puzzles made from the mistakes in your own games
                     (see below).
+  Safe?             The blunder check as a drill, on moves from your own
+                    games (see below).
   Blunder Pile      Only puzzles you got wrong, until you solve them cleanly.
   Arcade            Points, combo and high score, endless.
   Spaced Repetition, Cycles, Random
@@ -111,6 +113,26 @@ how often each principle shows up. Both can be switched off in the Puzzles tab.
 The analysis runs on the player's device and takes about half a minute per
 game. Nothing is uploaded; the only outside requests are the game downloads
 from Chess.com or Lichess.
+
+
+Safe? (blunder check)
+---------------------
+A mode of its own in the mode list. The player sees a position from one of
+their games with one planned move (arrow) and answers only "Safe" or
+"Blunder". About half of the moves are the player's real blunders from
+"My games"; the other half are fine: the engine's best move in a mistake
+position, or a move the player made that spoiled nothing. Unlike a puzzle,
+nothing in the task says that a tactic exists - as in a game.
+
+After the answer the move is played and, for a blunder, the punishment is
+shown with the same explanation as in "My games". Counted are blunders
+spotted and false alarms (safe moves taken for blunders); both appear below
+the board, in the Stats tab and in the AI export. Positions answered wrongly
+come back first on a later day. The mode needs at least 3 blunders and 3 safe
+moves, so it works as soon as a few games have been analysed. From every
+newly analysed game up to two more safe moves are stored, preferably ones
+that look risky (captures, moves onto an attacked square). The mode changes
+neither the puzzle rating nor the stacks.
 
 
 Files
