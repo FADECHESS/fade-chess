@@ -54,10 +54,12 @@ Order inside the stack:
   3. Once nothing more can fade or be prepared today, only new puzzles come.
      Other repeats (e.g. correct but slow) come when no new puzzle is left.
 
-Refill: when 100 puzzles of a stack have faded, there is a final exam, and
-the open puzzles move into the next stack. It then fills up bit by bit: about
-10 unseen puzzles are kept ready, and more are added as they are used, until
-150 are open again. On a day with a lot of time the stack fills faster.
+Refill: new puzzles are added bit by bit at any time. As long as fewer than
+150 puzzles are open, about 10 unseen puzzles are kept ready, and more are
+added as they are used - so there is always something new, also when every
+puzzle of the stack has been seen. On a day with a lot of time the stack
+fills faster. When 100 puzzles of a stack have faded, there is a final exam,
+and the open puzzles move into the next stack.
 
 
 Beginner course
