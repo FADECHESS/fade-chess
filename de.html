@@ -1518,7 +1518,7 @@ function aiExport(full){
      '- Median seconds per correct puzzle: '+med(okAll.map(e=>e.secs)),
      '- Rating of attempted puzzles: median '+med(ev.map(e=>e.rating).filter(Boolean))+', range '+(ev.length?Math.min(...ev.map(e=>e.rating||9999))+'–'+Math.max(...ev.map(e=>e.rating||0)):'')].join('\n'));
   if(LEVELS) P('- Calibration and stacks: '+(prog.deck?'working on stack '+prog.deck.n+' ('+deckLeft()+' of '+prog.deck.ids.length+' left, started '+prog.deck.made+' at about '+prog.deck.R+')':'calibrating, 95% interval ± '+ciHalf())+'; stacks finished: '+((prog.decks||[]).map(d=>'#'+d.n+' '+d.size+' puzzles, '+d.made+' to '+d.done+', '+d.attempts+' attempts, '+d.stuck+' stuck, rating '+d.R0+' → '+d.R1+(d.early?(' (ended early: '+(d.early==='up'?'outgrown':'too hard')+', '+d.left+' left)'):'')).join('; ')||'none'));
-  if(LEVELS) P('- Current puzzle rating in this trainer: '+plRating()+' (after '+(prog.ratingN||0)+' rated first attempts; new puzzles are drawn about 200 points below it)');
+  if(LEVELS) P('- Current puzzle rating in this trainer: '+plRating()+' (after '+(prog.ratingN||0)+' rated first attempts; new puzzles are drawn from the range between this rating and '+NEW_LO+' points below it)');
   P('\n## By mode'); P(table(['mode',...H],[...group(e=>e.mode)].map(([k,a])=>stat(k,a))));
   P('\n## By day (most recent 30 training days)'); P(table(['date',...H],[...group(e=>e.d)].slice(-30).map(([k,a])=>stat(k,a))));
   P('\n## By theme (sorted by attempts)'); P(table(['theme',...H],[...group(e=>e.theme)].sort((a,b)=>b[1].length-a[1].length).map(([k,a])=>stat(k,a))));
