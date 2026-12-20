@@ -415,9 +415,12 @@ zstdcat lichess_db_puzzle.csv.zst | awk -F, 'NR&gt;1 &amp;&amp; $4&gt;=1350 &amp
   </div>
   <div class="panel" style="margin-top:10px">
     <h2>Fortschritt sichern</h2>
-    <p class="note" id="cloudInfo">Cloud-Speicher: verbinde …</p>
+    <p class="note" id="cloudInfo">Der Fortschritt liegt auf diesem Gerät.</p>
     <div class="row"><button class="b hidden" id="cloudSyncBtn">Jetzt synchronisieren</button></div>
-    <p class="note">Der Fortschritt wird automatisch in deinem privaten Speicher des Artifacts gesichert (nur du kannst ihn lesen) und auf jedem Gerät wiederhergestellt, auf dem du angemeldet bist. Export/Import bleibt als zusätzliche Sicherung.</p>
+    <p class="note">Dein Fortschritt liegt nur in diesem Browser auf diesem Gerät. Wer die Browserdaten dieser Seite löscht („Verlauf und Websitedaten löschen“), löscht auch den Fortschritt. Eine Sicherungsdatei schützt davor und bringt den Stand auf ein anderes Gerät.</p>
+    <div class="row"><button class="b p" id="bkSaveBtn">Sicherung speichern</button><button class="b" id="bkLoadBtn">Sicherung einspielen</button><input type="file" id="bkFile" accept=".json,application/json,text/plain" style="display:none"></div>
+    <p class="note" id="bkInfo"></p>
+    <p class="note">Alternativ als Text (kopieren und einfügen):</p>
     <div class="row"><button class="b" id="exportBtn">Exportieren</button><button class="b" id="copyBtn">In Zwischenablage</button><button class="b" id="importProgBtn">Fortschritt einfügen</button><button class="b" id="wipeBtn" style="color:var(--bad)">Fortschritt löschen</button></div>
     <textarea id="progBox" style="margin-top:8px"></textarea>
   </div>
@@ -1763,7 +1766,38 @@ function renderSettings(){ $('autoNext').value=settings.autoNext??'1'; $('fxOn')
 $('saveSettings').onclick=()=>{ settings.newPerDay=+$('newPerDay').value||0; settings.fastSec=+$('fastSec').value||20; renderHud(); settings.retention=+$('retention').value||0.85; settings.calib=$('calib').value; settings.woodDaily=Math.max(0,+$('woodDaily').value||0); settings.woodPlan=$('woodPlan').value||'28,14,7,4,2,1'; if($('woodStart').value){ prog.wood.cycleStart=$('woodStart').value; saveProg(); } settings.woodSlow=Math.max(0,+$('woodSlow').value||0); settings.autoGrade=$('autoGrade').value; settings.coords=$('coords').value; settings.theme=$('theme').value; settings.autoNext=$('autoNext').value; settings.fxOn=$('fxOn').value; applyTheme(); saveSettings(); modeNote(); render(); updateStats(); toast('Gespeichert'); };
 $('exportBtn').onclick=()=>{ $('progBox').value=JSON.stringify({prog,puzzles:ownPuzzles(),settings}); };
 $('copyBtn').onclick=()=>{ const t=JSON.stringify({prog,puzzles:ownPuzzles(),settings}); $('progBox').value=t; try{ navigator.clipboard.writeText(t).then(()=>toast('Kopiert'),()=>toast('Bitte manuell kopieren')); }catch(e){ toast('Bitte manuell kopieren'); } };
-$('importProgBtn').onclick=()=>{ try{ const o=JSON.parse($('progBox').value); if(o.prog) prog=o.prog; if(o.puzzles) puzzles=o.puzzles; if(o.settings) settings=Object.assign(settings,o.settings); saveProg(); savePuzzles(); saveSettings(); toast('Fortschritt geladen'); if(LEVELS){ setTimeout(()=>location.reload(),700); return; } renderSets(); load(pick()); }catch(e){ toast('Ungültiges Format'); } };
+$('importProgBtn').onclick=()=>{ try{ const o=JSON.parse($('progBox').value); bkApply(o); toast('Fortschritt geladen'); if(LEVELS){ setTimeout(()=>location.reload(),700); return; } renderSets(); load(pick()); }catch(e){ toast('Ungültiges Format'); } };
+// ---------- Sicherungsdatei: Fortschritt als Datei sichern und wiederherstellen ----------
+function bkData(){ return {app:'fade-chess', v:1, t:Date.now(), prog, puzzles:ownPuzzles(), settings}; }
+function bkLast(){ try{ return +localStorage.getItem('fc_backup_t')||0; }catch(e){ return 0; } }
+function bkSeen(p){ return Object.values((p&&p.cards)||{}).filter(c=>c&&c.seen).length; }
+function bkAge(){ const t=bkLast(); return t?Math.floor((Date.now()-t)/864e5):-1; }
+function bkDue(){ return bkSeen(prog)>=20 && (bkAge()<0 || bkAge()>=7); }
+function bkUI(){ const el=$('bkInfo'); if(el){ const t=bkLast(), a=bkAge(); el.textContent = t ? tr('Letzte Sicherungsdatei: ','Last backup file: ')+new Date(t).toLocaleDateString(LG==='en'?'en-GB':'de-DE',{day:'numeric',month:'long',year:'numeric'})+(a>=7?tr(' – vor '+a+' Tagen, Zeit für eine neue.',' – '+a+' days ago, time for a new one.'):'') : tr('Noch keine Sicherungsdatei gespeichert.','No backup file saved yet.'); el.style.color=bkDue()?'var(--bad)':''; }
+  const tb=document.querySelector('.tabs button[data-tab="settings"]'); if(tb){ let d=tb.querySelector('.bkdot'); if(bkDue()){ if(!d){ d=document.createElement('span'); d.className='bkdot'; d.style.cssText='display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--bad);margin-left:5px;vertical-align:middle'; tb.appendChild(d); } } else if(d) d.remove(); } }
+function bkMark(){ try{ localStorage.setItem('fc_backup_t', String(Date.now())); }catch(e){} bkUI(); }
+async function bkSave(){ const d=new Date(), name='fade-chess-backup-'+d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'.json'; const txt=JSON.stringify(bkData());
+  try{ const f=new File([txt], name, {type:'application/json'});
+    if(matchMedia('(pointer:coarse)').matches && navigator.canShare && navigator.canShare({files:[f]})){ try{ await navigator.share({files:[f]}); bkMark(); toast(tr('Sicherung gespeichert','Backup saved')); }catch(e){ if(!(e&&e.name==='AbortError')) throw e; } return; }
+  }catch(e){}
+  try{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); bkMark(); toast(tr('Sicherungsdatei gespeichert','Backup file saved')); }
+  catch(e){ $('progBox').value=txt; toast(tr('Download hier nicht möglich – der Text steht im Feld darunter','Download not possible here – the text is in the box below')); } }
+function bkApply(o){ if(!o || typeof o!=='object' || !o.prog || typeof o.prog.cards!=='object') throw new Error('format');
+  prog=o.prog; if(Array.isArray(o.puzzles)) puzzles=o.puzzles; if(o.settings) settings=Object.assign(settings,o.settings);
+  saveProg(); savePuzzles(); saveSettings(); }
+function bkRestore(file){ const r=new FileReader(); r.onerror=()=>toast(tr('Datei konnte nicht gelesen werden','The file could not be read'));
+  r.onload=()=>{ let o; try{ o=JSON.parse(String(r.result).replace(/^\ufeff/,'')); if(!o.prog || typeof o.prog.cards!=='object') throw 0; }catch(e){ toast(tr('Das ist keine Fade-Chess-Sicherung','This is not a Fade Chess backup')); return; }
+    const when=o.t?new Date(o.t).toLocaleDateString(LG==='en'?'en-GB':'de-DE',{day:'numeric',month:'long',year:'numeric'}):tr('unbekanntem Datum','an unknown date');
+    const q=tr('Sicherung vom '+when+' einspielen?\n\nIn der Sicherung: '+bkSeen(o.prog)+' gespielte Puzzles.\nAuf diesem Gerät: '+bkSeen(prog)+' gespielte Puzzles.\n\nDer Stand auf diesem Gerät wird ersetzt.','Restore the backup from '+when+'?\n\nIn the backup: '+bkSeen(o.prog)+' puzzles played.\nOn this device: '+bkSeen(prog)+' puzzles played.\n\nThe progress on this device will be replaced.');
+    if(!confirm(q)) return;
+    try{ bkApply(o); toast(tr('Sicherung eingespielt','Backup restored')); setTimeout(()=>location.reload(),700); }catch(e){ toast(tr('Das ist keine Fade-Chess-Sicherung','This is not a Fade Chess backup')); } };
+  r.readAsText(file); }
+$('bkSaveBtn').onclick=bkSave;
+$('bkLoadBtn').onclick=()=>{ $('bkFile').value=''; $('bkFile').click(); };
+$('bkFile').onchange=()=>{ const f=$('bkFile').files[0]; if(f) bkRestore(f); };
+bkUI();
+try{ if(bkSeen(prog)>=20 && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{}); }catch(e){}
+setTimeout(()=>{ try{ if(!bkDue()) return; const k='fc_backup_hint', td=new Date().toDateString(); if(localStorage.getItem(k)===td) return; localStorage.setItem(k,td); toast(bkAge()<0?tr('Tipp: Fortschritt sichern unter Einstellungen','Tip: back up your progress under Settings'):tr('Letzte Sicherung vor '+bkAge()+' Tagen – Einstellungen → Sicherung speichern','Last backup '+bkAge()+' days ago – Settings → Save backup')); }catch(e){} }, 9000);
 $('wipeBtn').onclick=()=>{ if($('wipeBtn').dataset.c){ prog={cards:{},log:[],wood:{cycle:1,idx:0,results:[]},days:{}}; saveProg(); toast('Gelöscht'); $('wipeBtn').textContent='Fortschritt löschen'; delete $('wipeBtn').dataset.c; load(pick()); } else { $('wipeBtn').dataset.c='1'; $('wipeBtn').textContent='Wirklich löschen? (nochmal tippen)'; } };
 
 // ---------- tabs ----------
@@ -1797,7 +1831,7 @@ function cloudBuild(){
   return docs;
 }
 function cloudUI(){ const el=$('cloudInfo'); if(!el) return; const t=CLOUD.lastSync?new Date(CLOUD.lastSync).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):'';
-  el.textContent = CLOUD.state==='on' ? '☁️ Cloud-Speicher aktiv'+(t?' · zuletzt gesichert '+t:'')+(CLOUD.err?' · '+CLOUD.err:'') : CLOUD.state==='off' ? 'Cloud-Speicher nicht verfügbar in dieser Ansicht – Fortschritt nur lokal'+(CLOUD.err?' ('+CLOUD.err+')':'') : 'Cloud-Speicher: verbinde …'; }
+  el.textContent = CLOUD.state==='on' ? '☁️ Cloud-Speicher aktiv'+(t?' · zuletzt gesichert '+t:'')+(CLOUD.err?' · '+CLOUD.err:'') : CLOUD.state==='off' ? 'Der Fortschritt liegt auf diesem Gerät.'+(CLOUD.err?' ('+CLOUD.err+')':'') : 'Der Fortschritt liegt auf diesem Gerät.'; }
 async function cloudPush(){
   if(CLOUD.state!=='on') return; if(CLOUD.busy){ CLOUD.again=true; return; } CLOUD.busy=true; CLOUD.again=false;
   try{ const docs=cloudBuild(); let wrote=0;
