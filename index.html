@@ -209,7 +209,7 @@ button.b{transition:transform .1s,background .2s}button.b:active{transform:scale
         <option value="mt">🎓 Master Time (positions from titled players' games you have met)</option>
       </select></div>
   <div>
-    <div class="panel hidden" id="levelBox" style="margin-bottom:10px"><h2>Choose your starting level</h2><p class="note">Pick the one closest to you. Your rating adjusts after every puzzle, so you can't choose wrong.</p><div id="levelBtns" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"></div></div>
+    <div class="panel hidden" id="levelBox" style="margin-bottom:10px"><h2>Choose your starting level</h2><p class="note">Pick the one closest to you. Your rating adjusts after every puzzle, so you can't choose wrong.</p><p class="note">The puzzle rating is a scale of its own (Lichess puzzles) and usually sits several hundred points above a rating from games. The Chess.com figures are rough guides for rapid.</p><div id="levelBtns" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"></div></div>
     <div class="panel hidden" id="learnBox" style="margin-bottom:10px"></div>
     <div class="boardwrap">
       <div class="board" id="board"></div>
@@ -900,7 +900,7 @@ function artsFeedback(secs, reveal){ const p=cur; const s=artsState().st[p.id]; 
   const t='Think time '+Math.round(net)+' s · target '+Math.round(tg)+' s ('+mv+(mv===1?' move':' moves')+')';
   $('sub').textContent = !s.ok ? t+' · mistake'+back : s.hint ? t+' · with a hint'+back : s.ret ? t+' · at target speed ✓ '+ARTS.RET+'/'+ARTS.RET+' – automated, out of the stack' : s.rho<=1 ? t+' · at target speed ✓ ('+s.streak+'/'+ARTS.RET+' days)'+back : t+' · correct but slow'+back; }
 // ---------- Spielstärke-Stufen (nur öffentliche Version): Rating-Bänder nachladen, eigenes Puzzle-Rating führen ----------
-const LEVEL_OPTS=[[800,'Beginner','I know the rules'],[1100,'Casual','I play now and then'],[1400,'Club player','I play regularly'],[1700,'Advanced','Strong club level'],[2000,'Expert','Tournament player'],[2300,'Master','Titled level']];
+const LEVEL_OPTS=[[800,'First games','I know the rules, hardly played'],[1100,'Beginner','Chess.com up to about 400'],[1400,'Casual player','Chess.com about 400–700'],[1700,'Regular player','Chess.com about 700–1100'],[2000,'Club player','Chess.com about 1100–1600'],[2300,'Strong club player','Chess.com about 1600 and up']];
 const BAND_LO=600, BAND_HI=2600, bandLoaded={};
 function plRating(){ return Math.round(prog.rating||settings.level||1400); }
 function bandOf(r){ return Math.max(BAND_LO, Math.min(BAND_HI, Math.floor(r/100)*100)); }
@@ -924,11 +924,11 @@ function levelSet(v){ rLogPush(v,1); settings.level=v; prog.rating=v; prog.ratin
 function levelStart(fresh){ mtPileLoad(); setMsg('Loading puzzles …',''); loadMaster(); loadBands().then(()=>{ wpReady=true; renderSets(); updateStats(); renderHud(); levelInfo(0);
     if(!puzzles.some(p=>p.src==='band')){ setMsg('The puzzles could not be loaded','Check your connection and reload the page.'); return; }
     if(fresh){ prog.resume=null; load(pick()); } else if(!cur) resumeOrPick(); }); }
-function levelInit(){ if(!LEVELS){ const o=document.querySelector('#mode option[value=learn]'); if(o) o.remove(); } const box=$('levelBtns'); box.innerHTML=LEVEL_OPTS.map(o=>'<button class="b" data-l="'+o[0]+'" style="text-align:left;padding:10px 12px"><b>'+o[1]+'</b><br><small style="opacity:.75">'+o[2]+' · about '+o[0]+'</small></button>').join('');
+function levelInit(){ if(!LEVELS){ const o=document.querySelector('#mode option[value=learn]'); if(o) o.remove(); } const box=$('levelBtns'); box.innerHTML=LEVEL_OPTS.map(o=>'<button class="b" data-l="'+o[0]+'" style="text-align:left;padding:10px 12px"><b>'+o[1]+'</b><br><small style="opacity:.75">'+o[2]+'<br>Puzzle rating '+o[0]+'</small></button>').join('');
   box.insertAdjacentHTML('afterbegin','<button class="b" id="levelNew" style="grid-column:1/-1;text-align:left;padding:10px 12px"><b>🌱 '+tr('Ganz neu','Completely new')+'</b><br><small style="opacity:.75">'+tr('Ich kenne nur die Regeln · Einsteiger-Kurs mit 12 Lektionen','I only know the rules · beginner course with 12 lessons')+'</small></button>');
   box.querySelectorAll('button[data-l]').forEach(b=>b.onclick=()=>levelSet(+b.dataset.l));
   $('levelNew').onclick=()=>{ $('mode').value='learn'; settings.mode='learn'; saveSettings(); modeNote(); levelSet(700); };
-  const sel=$('levelSel'); sel.innerHTML='<option value="">keep my current rating</option>'+LEVEL_OPTS.map(o=>'<option value="'+o[0]+'">'+o[1]+' (about '+o[0]+')</option>').join(''); sel.classList.remove('hidden'); $('levelLbl').classList.remove('hidden');
+  const sel=$('levelSel'); sel.innerHTML='<option value="">keep my current rating</option>'+LEVEL_OPTS.map(o=>'<option value="'+o[0]+'">'+o[1]+' · '+o[2]+' (puzzle rating '+o[0]+')</option>').join(''); sel.classList.remove('hidden'); $('levelLbl').classList.remove('hidden');
   sel.onchange=()=>{ if(sel.value){ levelSet(+sel.value); toast('Level set to '+sel.options[sel.selectedIndex].text); sel.value=''; } };
   if(prog.rating||settings.level) levelStart(false); else { $('levelBox').classList.remove('hidden'); setMsg('Choose your level','Pick a starting level above to get your first puzzle.'); } }
 // ---------- Master Time (nur öffentliche Version): jedes 25. Puzzle im Adaptiv-Modus stammt aus einer Partie von Titelträgern, etwa 100 Punkte über dem eigenen Rating ----------
