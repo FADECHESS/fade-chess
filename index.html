@@ -873,7 +873,7 @@ function artsPick(){ revDay(); blitzCheck(); if(!mini&&prog.blitzDue&&mgCool()) 
   // Reihenfolge im Stapel: 1. fällige Fehler-Wiederholungen, dann ein Rhythmus aus „kann heute verblassen“ (F), „Vorarbeit für morgen“ (P) und Neuem (N).
   // Zyklus F F P … N: je mehr Puzzles im Umlauf, desto seltener der Platz für Neues (bis 40: jeder 4., bis 60: jeder 6., sonst jeder 8.). Leere Gruppe → Platz geht an die nächste.
   // Sind F und P für heute erledigt, kommen nur noch neue Puzzles; übrige Wiederholungen erst, wenn nichts Neues mehr da ist.
-  const newPick=()=>{ if(!fresh.length||!LEVELS) return null; const R=plRating(); let win=fresh.filter(p=>p.rating>=R-300&&p.rating<=R-100); if(!win.length) win=fresh.slice().sort((a,b)=>Math.abs(a.rating-(R-200))-Math.abs(b.rating-(R-200))).slice(0,40); const dv=win.filter(p=>(p.theme||'')!==lastTheme); queueKind=prog.deck?tr('Stapel '+prog.deck.n+' · neues Puzzle','Stack '+prog.deck.n+' · new puzzle'):tr('Einstufung · neues Puzzle auf deinem Niveau','Calibrating · new puzzle at your level'); return rnd(notCur(dv.length?dv:win)); };
+  const newPick=()=>{ if(!fresh.length||!LEVELS) return null; const [lo,hi]=newWin(), mid=(lo+hi)/2; let win=fresh.filter(p=>p.rating>=lo&&p.rating<=hi); if(!win.length) win=fresh.slice().sort((a,b)=>Math.abs(a.rating-mid)-Math.abs(b.rating-mid)).slice(0,40); const dv=win.filter(p=>(p.theme||'')!==lastTheme); queueKind=prog.deck?tr('Stapel '+prog.deck.n+' · neues Puzzle','Stack '+prog.deck.n+' · new puzzle'):tr('Einstufung · neues Puzzle auf deinem Niveau','Calibrating · new puzzle at your level'); return rnd(notCur(dv.length?dv:win)); };
   if(prog.deck){ const td=today(), seenTd=new Set(), ev=prog.events||[]; for(let i=ev.length-1;i>=0&&ev[i].d===td;i--) if(ev[i].mode==='arts') seenTd.add(ev[i].id);
     const pr=p=>artsPrio(st[p.id],n), bestOf=a=>{ let b=-Infinity, t=[]; for(const p of a){ const v=pr(p); if(v>b+1e-9){ b=v; t=[p]; } else if(Math.abs(v-b)<=1e-9) t.push(p); } return rnd(notCur(t)); };
     const errDue=live.filter(p=>{ const s=st[p.id]; return (!s.ok||s.hint)&&pr(p)>=ARTS.NEW; }); if(errDue.length){ const p=bestOf(errDue); queueKind=why(p); return p; }
@@ -911,7 +911,7 @@ function loadBands(){ const need=bandsNeeded().filter(b=>bandLoaded[b]!==true &&
       for(const p of arr) if(!ids.has(p.id)) puzzles.push({id:p.id, fen:p.fen, moves:p.moves, theme:p.theme, rating:p.rating, premove:true, set:name, src:'band', url:'https://lichess.org/training/'+p.id});
       bandLoaded[b]=true; }).catch(()=>{ bandLoaded[b]=false; }); })).then(()=>need.length); }
 function levelInfo(delta){ const el=$('levelInfo'); if(!LEVELS||!el) return; el.classList.remove('hidden'); const R=plRating();
-  el.textContent='Your puzzle rating: '+R+' ± '+ciHalf()+(delta?' ('+(delta>0?'+':'')+delta+')':'')+(prog.deck?' · stack '+prog.deck.n+': '+deckLeft()+' left':' · calibrating'); }
+  el.textContent='Your puzzle rating: '+R+' ± '+ciHalf()+(delta?' ('+(delta>0?'+':'')+delta+')':'')+(prog.deck?' · stack '+prog.deck.n+': '+deckLeft()+' left':' · calibrating')+' · new puzzles '+newWin().join('–'); }
 function levelUpdate(o){ if(!LEVELS||!cur||(cur.src!=='band'&&cur.src!=='master')) return; if(cur.src==='band'){ const b=bandOf(cur.rating); prog.bands=prog.bands||[]; if(!prog.bands.includes(b)) prog.bands.push(b); }
   if(prog.events.filter(e=>e.id===cur.id).length>1) return;                     // nur der erste Versuch an einem Puzzle zählt fürs Rating
   const R=prog.rating||settings.level||1400, n=prog.ratingN||0; const S=(o.ok&&!o.reveal)?(o.hint?0.5:1):0; const E=1/(1+Math.pow(10,(cur.rating-R)/400)); const K=n<15?56:n<50?32:20;
@@ -991,12 +991,25 @@ const DECK_N=150, DECK_REFILL=Math.round(DECK_N/3), DECK_GOAL=DECK_N-DECK_REFILL
 function deckPeriod(live){ return live<=40?4:live<=60?6:8; }
 // Nachfüllen nach und nach, jederzeit: Solange weniger als DECK_N offen sind, liegt immer ein kleiner Puffer ungesehener Puzzles bereit (DECK_BUF) –
 // auch vor dem 100er-Meilenstein, damit nie tagelang nichts Neues kommt, wenn alle Puzzles des Stapels schon gesehen sind.
-function deckTopUp(){ if(!LEVELS||!prog.deck) return; const d=prog.deck, {st}=artsState(), left=deckLeft();
+// Zielbereich für neue Puzzles: vom aktuellen Puzzle-Rating bis NEW_LO Punkte darunter. Er wird bei jedem neuen Puzzle mit dem aktuellen Rating berechnet.
+const NEW_LO=100, NEW_HI=0;
+function newWin(R){ R=Math.round(R??plRating()); return [R-NEW_LO, R-NEW_HI]; }
+// Ungesehene Puzzles des Stapels, die nicht mehr im Zielbereich liegen (weil sich das Rating bewegt hat), werden gegen passende ungesehene getauscht.
+function deckSwap(){ if(!LEVELS||!prog.deck) return 0; const d=prog.deck, {st}=artsState(), [lo,hi]=newWin(), by=new Map(puzzles.map(p=>[p.id,p]));
+  const out=d.ids.filter(id=>{ if(st[id]||(cur&&cur.id===id)) return false; const p=by.get(id); return p&&p.src==='band'&&(p.rating<lo||p.rating>hi); }); if(!out.length) return 0;
+  const have=new Set(d.ids), seen=new Set((prog.events||[]).map(e=>e.id)), used=new Set(prog.deckUsed||[]);
+  const pool=puzzles.filter(p=>p.src==='band'&&p.rating>=lo&&p.rating<=hi&&!have.has(p.id)&&!seen.has(p.id)&&!used.has(p.id)); if(!pool.length) return 0;
+  for(let i=pool.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [pool[i],pool[j]]=[pool[j],pool[i]]; }
+  const dist=id=>{ const r=by.get(id).rating; return r<lo?lo-r:r-hi; }; out.sort((a,b)=>dist(b)-dist(a));
+  const k=Math.min(out.length,pool.length), drop=new Set(out.slice(0,k)), add=pool.slice(0,k); let i=0;
+  d.ids=d.ids.map(id=>drop.has(id)?add[i++].id:id); prog.bands=prog.bands||[]; for(const p of add){ const b=bandOf(p.rating); if(!prog.bands.includes(b)) prog.bands.push(b); }
+  saveProg(); return k; }
+function deckTopUp(){ if(!LEVELS||!prog.deck) return; deckSwap(); const d=prog.deck, {st}=artsState(), left=deckLeft();
   if(left>=DECK_N){ if(d.fill){ d.fill=false; saveProg(); } return; }
   const unseen=d.ids.filter(id=>!st[id]).length; if(unseen>=DECK_BUF) return;
   const R=plRating(), have=new Set(d.ids), seen=new Set((prog.events||[]).map(e=>e.id)), used=new Set(prog.deckUsed||[]);
-  const base=puzzles.filter(p=>p.src==='band'&&!seen.has(p.id)&&!used.has(p.id)&&!have.has(p.id)); let lo=R-250, hi=R-50, pool=[];
-  for(let w=0; w<4; w++){ pool=base.filter(p=>p.rating>=lo&&p.rating<=hi); if(pool.length>=DECK_BUF*3) break; lo-=100; hi+=50; }
+  const base=puzzles.filter(p=>p.src==='band'&&!seen.has(p.id)&&!used.has(p.id)&&!have.has(p.id)); let [lo,hi]=newWin(R), pool=[];
+  for(let w=0; w<5; w++){ pool=base.filter(p=>p.rating>=lo&&p.rating<=hi); if(pool.length>=DECK_BUF*3) break; lo-=50; }
   const k=Math.min(DECK_BUF-unseen, DECK_N-left); if(!pool.length||k<=0) return;
   for(let i=pool.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [pool[i],pool[j]]=[pool[j],pool[i]]; }
   const add=[], th={}; for(const p of pool){ if(add.length>=k) break; const t=p.theme||''; if(th[t]) continue; th[t]=1; add.push(p); } for(const p of pool){ if(add.length>=k) break; if(!add.includes(p)) add.push(p); }
@@ -1013,8 +1026,8 @@ function deckLeeches(){ if(!prog.deck) return new Set(); const ids=new Set(prog.
   return new Set(Object.keys(bad).filter(id=>bad[id]>=DECK_LEECH)); }
 function deckLeft(){ if(!prog.deck) return 0; const {st}=artsState(), lc=deckLeeches(); return prog.deck.ids.filter(id=>!(st[id]&&st[id].ret)&&!lc.has(id)).length; }
 function deckMake(Rb, carry, note, addMax){ const R=Rb||plRating(), keep=(carry||[]).slice(0,DECK_N), seen=new Set((prog.events||[]).map(e=>e.id)), used=new Set(prog.deckUsed||[]);
-  const base=puzzles.filter(p=>p.src==='band'&&!seen.has(p.id)&&!used.has(p.id)); let lo=R-250, hi=R-50, pool=[];
-  for(let w=0; w<4; w++){ pool=base.filter(p=>p.rating>=lo&&p.rating<=hi); if(pool.length>=DECK_N*1.5) break; lo-=100; hi+=50; }
+  const base=puzzles.filter(p=>p.src==='band'&&!seen.has(p.id)&&!used.has(p.id)); let [lo,hi]=newWin(R), pool=[];
+  for(let w=0; w<5; w++){ pool=base.filter(p=>p.rating>=lo&&p.rating<=hi); if(pool.length>=DECK_N*1.5) break; lo-=50; }
   const need=Math.min(DECK_N-keep.length, addMax??Infinity), goal=keep.length+need; if(pool.length<need/2) return false;
   for(let i=pool.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [pool[i],pool[j]]=[pool[j],pool[i]]; }
   const cap=Math.ceil(DECK_N/6), per={}, ids=keep.slice(); for(const p of pool){ if(ids.length>=goal) break; const t=p.theme||''; if((per[t]||0)>=cap) continue; per[t]=(per[t]||0)+1; ids.push(p.id); }
