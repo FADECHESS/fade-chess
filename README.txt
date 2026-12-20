@@ -25,6 +25,11 @@ Training modes
                     (see below).
   Safe?             The blunder check as a drill, on moves from your own
                     games (see below).
+  Theory quiz       Rules of chess theory as multiple-choice questions on a
+                    position, ordered by topic and numbered rule (opening,
+                    king safety, minor pieces, pawn structure, rooks,
+                    trades, endgames). A question fades after correct
+                    answers on three different days (theory.js).
   Blunder Pile      Only puzzles you got wrong, until you solve them cleanly.
   Arcade            Points, combo and high score, endless.
   Spaced Repetition, Cycles, Random
