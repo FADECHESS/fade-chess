@@ -30,6 +30,10 @@ Training modes
                     king safety, minor pieces, pawn structure, rooks,
                     trades, endgames). A question fades after correct
                     answers on three different days (theory.js).
+  Jobava course     The Jobava London (1.d4, 2.Nc3, 3.Bf4) step by step from
+                    White's side, in plain language: six chapters by Black's
+                    setup, each step a position with four moves to choose
+                    from. Steps fade like quiz questions (theory.js).
   Blunder Pile      Only puzzles you got wrong, until you solve them cleanly.
   Arcade            Points, combo and high score, endless.
   Spaced Repetition, Cycles, Random
