@@ -45,7 +45,8 @@ Training modes
                     learning aid. Included: two sets of the Scandinavian
                     for Black, 30 lines with ...Qd6 and 25 lines with
                     ...Qa5 after 3.Nc3; a field under the buttons chooses
-                    which set is trained (lines.js).
+                    which set is trained; the sets are never mixed
+                    (lines.js).
   Blunder Pile      Only puzzles you got wrong, until you solve them cleanly.
   Arcade            Points, combo and high score, endless.
   Spaced Repetition, Cycles, Random
