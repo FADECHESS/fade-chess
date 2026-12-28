@@ -163,7 +163,7 @@ const WHY={
  "e2e4 d7d5 g1f3 d5e4 f3g5":["Gib e4 zurück und nimm dafür das Zentrum. Die Dame greift jetzt den Springer g5 an.","Give e4 back and take the centre instead. The queen now attacks the g5 knight."],
  "e2e4 d7d5 g1f3 d5e4 f3g5 e7e5 g5e4":["Vertreibt den Springer mit Tempo und baut das Bauernzentrum e5/f5.","Drives the knight away with tempo and builds the e5/f5 pawn centre."]
 };
-const ALL=[]; REPS.forEach(r=>r.lines.forEach((l,i)=>ALL.push({id:'ln-'+l.id, src:'line', fen:START, moves:l.m.split(' '), premove:r.side==='b', name:(i+1)+'. '+l.n[L], theme:r.n[L], set:'Opening lines', rating:0, ln:l, rep:r})));
+const ALL=[]; REPS.forEach(r=>r.lines.forEach((l,i)=>ALL.push({id:'ln-'+l.id, src:'line', fen:START, moves:l.m.split(' '), premove:r.side==='b', name:(i+1)+'. '+l.n[L], no:i+1, theme:r.n[L], set:'Opening lines', rating:0, ln:l, rep:r})));
 const byId={}; ALL.forEach(p=>byId[p.id]=p);
 function Z(){ const s=prog.lines||(prog.lines={}); s.st=s.st||{}; s.log=s.log||[]; s.seq=s.seq||0; s.view=['plan','known','free'].includes(s.view)?s.view:'plan'; s.exp=['after','before','off'].includes(s.exp)?s.exp:'after'; return s; }
 const addDays=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
@@ -172,6 +172,7 @@ function txt(p){ return p.ln.s.split(' ').map((t,i)=>{ const m=L?t:t.replace(/[K
 const san=(p,i)=>{ const t=p.ln.s.split(' ')[i]||''; return L?t:t.replace(/[KQRBN]/g,c=>({K:'K',Q:'D',R:'T',B:'L',N:'S'}[c])); };
 const lbl=(p,i)=>(Math.floor(i/2)+1)+(i%2?'…':'.')+san(p,i);
 const why=(p,i)=>{ const w=WHY[p.moves.slice(0,i).join(' ')]; return w?w[L]:''; };
+const vno=p=>T('Variante ','Line ')+p.no+' · ';
 let guided=false, freeRun=false, helped=false, one=null, single=false;
 const aidNow=()=>!!cur&&(guided||Z().exp==='before'||(freeRun&&!Z().st[cur.id]));   // the move to play is shown
 function counts(){ const st=Z().st, td=today(); let seen=0, done=0, newTd=0, can=0, wrong=0, due=0; for(const p of ALL){ const s=st[p.id]; if(!s) continue; seen++; if(s.first===td) newTd++; if(s.done){ done++; if(s.due<=td) due++; continue; } if(s.bad) wrong++; else if(s.okDay!==td) can++; }
@@ -203,7 +204,7 @@ function lnResult(o){ const z=Z(), st=z.st, td=today(), id=cur.id; if(o.skip) re
     if(s.done){ s.rv=(s.rv||0)+1; s.due=addDays(td,LN.REVIEW[Math.min(s.rv,LN.REVIEW.length-1)]); }
     else if(s.okDay!==td){ s.ok++; s.okDay=td; if(s.ok>=LN.NEED){ s.done=true; s.rv=0; s.due=addDays(td,LN.REVIEW[0]); toast(T('Linie sitzt ✓','Line sits ✓')); if(typeof xpAdd==='function'&&typeof XP!=='undefined'&&XP.own) xpAdd('line',XP.own); } } }
   saveProg(); }
-function lnStatus(p){ const z=Z(), s=z.st[p.id], td=today(), i=p.moves.length-1, w=z.exp!=='off'?why(p,i):'', pre=w?lbl(p,i)+': '+w+' · ':'';
+function lnStatus(p){ const z=Z(), s=z.st[p.id], td=today(), i=p.moves.length-1, w=z.exp!=='off'?why(p,i):'', pre=vno(p)+(w?lbl(p,i)+': '+w+' · ':'');
   if(freeRun) return pre+T('Ohne Wertung','Not scored');
   if(!s) return pre+txt(p);
   if(guided) return pre+T('Kennengelernt. Sie kommt gleich noch einmal, dann aus dem Kopf.','Seen once. It comes back in a moment, then from memory.');
@@ -224,10 +225,10 @@ function lnListHtml(){ return REPS.map(r=>'<h4>'+esc(r.n[L])+'</h4>'+ALL.filter(
 { const f=announce; announce=function(){ f(); if(!cur||cur.src!=='line'||solved) return; const n=cur.premove?Math.floor(line.length/2):Math.ceil(line.length/2), k=cur.premove?(ply+1)/2:ply/2+1;
     const fresh=freeRun&&!Z().st[cur.id];
     const z=Z(), cnt=T('Zug ','move ')+k+'/'+n, j=ply-2, back=z.exp!=='off'&&j>=0?why(cur,j):'';
-    if(aidNow()){ const w=why(cur,ply); $('sub').textContent=(guided&&ply<2?T('Neue Linie. ','New line. '):fresh&&ply<2?T('Noch nicht gelernt. ','Not learned yet. '):'')+T('Spiele ','Play ')+lbl(cur,ply)+(w?': '+w:'')+' · '+cnt; }
-    else $('sub').textContent=(back?lbl(cur,j)+': '+back:T('Spiele den Zug aus deinem Repertoire','Play the move from your repertoire'))+' · '+cnt; }; }
+    if(aidNow()){ const w=why(cur,ply); $('sub').textContent=vno(cur)+(guided&&ply<2?T('Neue Linie. ','New line. '):fresh&&ply<2?T('Noch nicht gelernt. ','Not learned yet. '):'')+T('Spiele ','Play ')+lbl(cur,ply)+(w?': '+w:'')+' · '+cnt; }
+    else $('sub').textContent=vno(cur)+(back?lbl(cur,j)+': '+back:T('Spiele den Zug aus deinem Repertoire','Play the move from your repertoire'))+' · '+cnt; }; }
 { const f=tryMove; tryMove=function(uci){ const mine=cur&&cur.src==='line'&&ply<line.length, ex=mine?line[ply]:'', off=mine&&uci!==ex&&uci+'q'!==ex; const r=f(uci);
-    if(off) $('sub').textContent=T('Das ist nicht der Zug aus deinem Repertoire. Versuch es nochmal.','That is not the move from your repertoire. Try again.')+(aidNow()?' '+T('Gesucht: ','Wanted: ')+lbl(cur,ply):''); return r; }; }
+    if(off) $('sub').textContent=vno(cur)+T('Das ist nicht der Zug aus deinem Repertoire. Versuch es nochmal.','That is not the move from your repertoire. Try again.')+(aidNow()?' '+T('Gesucht: ','Wanted: ')+lbl(cur,ply):''); return r; }; }
 { const f=finish; finish=function(){ if(!(cur&&cur.src==='line')) return f(); const my=cur, ag=settings.autoGrade, d=today(), nw=(prog.days[d]||{}).new; settings.autoGrade='auto'; try{ f(); } finally { settings.autoGrade=ag; }
     if(prog.days[d]) prog.days[d].new=nw||0; delete prog.cards[my.id];                                    // not a card of the spaced-repetition mode
     if(typeof updateStats==='function') updateStats(); $('sub').textContent=lnStatus(my); saveProg(); renderHud(); }; }
