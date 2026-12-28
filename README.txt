@@ -38,8 +38,12 @@ Training modes
                     the opponent, you play your own moves. The first run
                     shows the moves, after that you play from memory. A line
                     sits after clean runs on three different days and then
-                    returns for review after 7, 21 and 60 days. Included:
-                    30 lines of the Scandinavian for Black (lines.js).
+                    returns for review after 7, 21 and 60 days. You can pick
+                    any line yourself, train only the lines you already
+                    know, or practise freely. Every move of yours has a
+                    short reason, shown after the move or before it as a
+                    learning aid. Included: 30 lines of the Scandinavian
+                    for Black (lines.js).
   Blunder Pile      Only puzzles you got wrong, until you solve them cleanly.
   Arcade            Points, combo and high score, endless.
   Spaced Repetition, Cycles, Random
