@@ -34,6 +34,12 @@ Training modes
                     White's side, in plain language: six chapters by Black's
                     setup, each step a position with four moves to choose
                     from. Steps fade like quiz questions (theory.js).
+  Opening lines     Your repertoire to replay move by move: the trainer plays
+                    the opponent, you play your own moves. The first run
+                    shows the moves, after that you play from memory. A line
+                    sits after clean runs on three different days and then
+                    returns for review after 7, 21 and 60 days. Included:
+                    30 lines of the Scandinavian for Black (lines.js).
   Blunder Pile      Only puzzles you got wrong, until you solve them cleanly.
   Arcade            Points, combo and high score, endless.
   Spaced Repetition, Cycles, Random
@@ -154,6 +160,8 @@ the other files and folders.
   index.html, de.html     the trainer (English and German)
   course.js               the beginner course
   games.js                "My games"
+  theory.js               the theory quiz and the Jobava course
+  lines.js                the opening lines
   engine/                 Stockfish.js, the chess engine used by "My games".
                           A separate program under the GNU GPL v3; see
                           engine/README.txt
