@@ -34,7 +34,7 @@ Training modes
                     White's side, in plain language: six chapters by Black's
                     setup, each step a position with four moves to choose
                     from. Steps fade like quiz questions (theory.js).
-  Opening lines     Your repertoire to replay move by move: the trainer plays
+  Scandinavian      Your repertoire to replay move by move: the trainer plays
                     the opponent, you play your own moves. The first run
                     shows the moves, after that you play from memory. A line
                     sits after clean runs on three different days and then
